@@ -1,7 +1,8 @@
 import { Effect, Schema } from "effect"
 import { Base64 } from "effect/encoding"
+import { Api } from "../api.js"
 import { Protocol } from "../route/protocol.js"
-import { LLMEvent, type LLMRequest, Message, ToolResultPart } from "../schema/index.js"
+import { AssistantMessage, StreamEvent, type LLMRequest, ToolResultPart } from "../schema/index.js"
 import { OpenResponses } from "./open-responses.js"
 import { JsonObject, optionalArray, optionalNull, ProviderShared } from "./shared.js"
 import { ResponsesHostedTools } from "./utils/responses-hosted-tools.js"
@@ -60,32 +61,34 @@ const adapter = {
 } satisfies OpenResponses.ProviderAdapter
 
 const fromRequest = Effect.fn("MetaResponses.fromRequest")(function* (request: LLMRequest) {
-  const key = request.model.route.providerMetadataKey ?? String(request.model.provider)
+  const key = request.model.api.metadataKey ?? String(request.model.provider)
   const body = yield* OpenResponses.fromRequestWithAdapter(
     {
       ...request,
       messages: request.messages.map((message) =>
-        Message.make({
-          ...message,
-          content: message.content.map((part) => {
-            if (
-              part.type !== "tool-result" ||
-              !part.providerExecuted ||
-              part.name !== "image_generation" ||
-              part.result.type !== "content" ||
-              part.providerMetadata?.[key]?.itemId !== part.id
-            )
-              return part
-            // Meta's signed image ID carries edit state; replay the handle, not the image bytes as a user message.
-            return ToolResultPart.make({
-              ...part,
-              result: {
-                type: "json",
-                value: { type: "image_generation_call", id: part.id, status: "completed", result: null },
-              },
-            })
-          }),
-        }),
+        message.role !== "assistant"
+          ? message
+          : new AssistantMessage({
+              ...message,
+              content: message.content.map((part) => {
+                if (
+                  part.type !== "tool-result" ||
+                  !part.providerExecuted ||
+                  part.name !== "image_generation" ||
+                  part.result.type !== "content" ||
+                  part.providerMetadata?.[key]?.itemId !== part.id
+                )
+                  return part
+                // Meta's signed image ID carries edit state; replay the handle, not the image bytes as a user message.
+                return ToolResultPart.make({
+                  ...part,
+                  result: {
+                    type: "json",
+                    value: { type: "image_generation_call", id: part.id, status: "completed", result: null },
+                  },
+                })
+              }),
+            }),
       ),
     },
     adapter,
@@ -193,8 +196,8 @@ const onEvent = Effect.fnUntraced(function* (state: OpenResponses.ParserState, i
   return [
     result[0],
     result[1].map((item) =>
-      LLMEvent.is.textEnd(item)
-        ? LLMEvent.textEnd({
+      item.type === "text-end"
+        ? StreamEvent.textEnd({
             ...item,
             providerMetadata: {
               ...item.providerMetadata,
@@ -211,7 +214,7 @@ const step = Effect.fnUntraced(function* (state: ParserState, input: OpenRespons
   const event = OpenResponses.normalize(state, input)
   if (event.type === "response.output_item.done" && event.item && completedItems.has(event.item.id))
     return [state, []] as const
-  const events: LLMEvent[] = []
+  const events: StreamEvent[] = []
   let current: OpenResponses.ParserState = state
   // Muse Image delivers its image and optional summary only in response.completed.
   // Recover terminal-only items in order, without duplicating Spark's streamed items.
@@ -240,8 +243,18 @@ export const protocol = Protocol.make({
     step,
     terminal: OpenResponses.terminal,
   },
+  supportsEffortUpdates: OpenResponses.protocol.supportsEffortUpdates,
 })
 
 export const httpTransport = OpenResponses.httpTransport
+
+export const api = Api.http({
+  name: "responses",
+  kind: "language",
+  protocol,
+  path: OpenResponses.PATH,
+  // Meta Responses does not support WebSocket upgrades; always use HTTP/SSE.
+  transport: httpTransport,
+})
 
 export * as MetaResponses from "./meta-responses.js"

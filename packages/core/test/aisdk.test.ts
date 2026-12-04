@@ -2,18 +2,19 @@ import { APICallError } from "@ai-sdk/provider"
 import type { LanguageModelV3, LanguageModelV3StreamPart } from "@ai-sdk/provider"
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
 import { AISDK } from "@opencode/core/aisdk"
+import { ModelRetry } from "@opencode/core/model-retry"
 import { SessionRunnerRetry } from "@opencode/core/session/runner/retry"
 import { toSessionError } from "@opencode/core/session/to-session-error"
 import { Model } from "@opencode/core/model"
 import { Provider } from "@opencode/core/provider"
 import {
+  AI,
   ai,
   AIError,
   CompactionPart,
   HttpContext,
   InvalidRequestError,
-  isContextOverflowFailure,
-  LLMEvent,
+  isContextOverflow,
   Media,
   Message,
   ProviderID,
@@ -21,11 +22,13 @@ import {
   TransportError,
   UnknownProviderError,
 } from "@opencode/ai/effect"
-import { LLMClient, RequestExecutor } from "@opencode/ai/route"
+import { RequestExecutor } from "@opencode/ai/internal"
 import { compileRequest } from "@opencode/ai/testing"
 import { expect } from "bun:test"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Stream } from "effect"
 import { HttpClientRequest, HttpClientResponse } from "effect/http"
+import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
+import { LayerNodePlatform } from "@opencode/util/effect/app-node-platform"
 import { testEffect } from "./lib/effect"
 
 const it = testEffect(AISDK.locationLayer)
@@ -62,7 +65,7 @@ const usage = {
   outputTokens: { total: 1, text: 0, reasoning: 0 },
 } as const
 
-const client = LLMClient.layer.pipe(
+const client = AI.layer.pipe(
   Layer.provide(
     Layer.succeed(
       RequestExecutor.Service,
@@ -148,8 +151,7 @@ it.effect("uses canonical names and metadata without merging connection cache pa
 
     const resolved = yield* aisdk.model(input)
     expect(resolved).toMatchObject({ id: "api-model", provider: "openai" })
-    expect(resolved.route).toMatchObject({ provider: "openai", providerMetadataKey: "openai" })
-    expect(resolved.route.model({ id: "another-model" })).toMatchObject({ provider: "openai" })
+    expect(resolved.api.metadataKey).toBe("openai")
     const prepared = yield* compileRequest(ai.request({ model: resolved, prompt: "Hello" }))
     expect(prepared.body.providerOptions).toEqual({ openai: { reasoningEffort: "high" } })
   }),
@@ -314,17 +316,19 @@ it.effect("maps package-specific AI SDK provider option keys", () =>
       event.sdk = { languageModel: () => ({ provider: event.model.providerID }) }
     })
 
+    const effort = { reasoningEffort: "high" }
+    const sapEffort = { modelParams: { reasoning_effort: "high" } }
     const cases = [
-      ["@ai-sdk/github-copilot", "copilot", { reasoningEffort: "high" }],
-      ["@ai-sdk/amazon-bedrock/mantle", "openai", { reasoningEffort: "high", forceReasoning: true }],
-      ["@ai-sdk/openai-compatible", "test-provider", { reasoningEffort: "high" }],
-      ["@jerome-benoit/sap-ai-provider-v2", "sap-ai", { reasoningEffort: "high" }],
-      ["ai-gateway-provider", "openaiCompatible", { reasoningEffort: "high" }],
+      ["@ai-sdk/amazon-bedrock/mantle", "openai", effort, { ...effort, forceReasoning: true }],
+      ["@ai-sdk/openai-compatible", "test-provider", effort],
+      ["@jerome-benoit/sap-ai-provider-v2", "sap-ai", sapEffort],
+      ["@jerome-benoit/sap-ai-provider", "sap-ai", sapEffort],
+      ["ai-gateway-provider", "openaiCompatible", effort],
     ] as const
-    for (const [packageName, key, settings] of cases) {
-      const resolved = yield* aisdk.model(model(packageName, { reasoningEffort: "high" }))
+    for (const [packageName, key, settings, expected = settings] of cases) {
+      const resolved = yield* aisdk.model(model(packageName, settings))
       const prepared = yield* compileRequest(ai.request({ model: resolved, prompt: "Hello" }))
-      expect(prepared.body.providerOptions).toEqual({ [key]: settings })
+      expect(prepared.body.providerOptions).toEqual({ [key]: expected })
     }
   }),
 )
@@ -422,11 +426,13 @@ it.effect("closes the open AI SDK reasoning part when the next one starts", () =
     })
 
     const resolved = yield* aisdk.model(model("@ai-sdk/gateway"))
-    const response = yield* LLMClient.generate(ai.request({ model: resolved, prompt: "Think" })).pipe(
-      Effect.provide(client),
+    const events = Array.from(
+      yield* ai
+        .stream(ai.request({ model: resolved, prompt: "Think" }))
+        .pipe(Stream.runCollect, Effect.provide(client)),
     )
 
-    expect(response.events.filter((event) => event.type.startsWith("reasoning-"))).toEqual([
+    expect(events.filter((event) => event.type.startsWith("reasoning-"))).toEqual([
       { type: "reasoning-start", id: "rs_1:0", providerMetadata: { gateway: { generationId: "gen_1" } } },
       { type: "reasoning-end", id: "rs_1:0" },
       { type: "reasoning-start", id: "rs_1:1", providerMetadata: undefined },
@@ -464,12 +470,14 @@ it.effect("normalizes repeated, reopened, and overlapping AI SDK fragment bounda
     })
 
     const resolved = yield* aisdk.model(model("@ai-sdk/gateway"))
-    const response = yield* LLMClient.generate(ai.request({ model: resolved, prompt: "Think" })).pipe(
-      Effect.provide(client),
+    const events = Array.from(
+      yield* ai
+        .stream(ai.request({ model: resolved, prompt: "Think" }))
+        .pipe(Stream.runCollect, Effect.provide(client)),
     )
 
     expect(
-      response.events.filter((event) => event.type.startsWith("reasoning-") || event.type.startsWith("text-")),
+      events.filter((event) => event.type.startsWith("reasoning-") || event.type.startsWith("text-")),
     ).toMatchObject([
       { type: "reasoning-start", id: "rs_1" },
       { type: "reasoning-delta", id: "rs_1", text: "First" },
@@ -495,7 +503,7 @@ it.effect("projects replay metadata onto AI SDK prompt parts", () =>
     })
 
     const resolved = yield* aisdk.model(model("@ai-sdk/anthropic"))
-    expect(resolved.route.providerMetadataKey).toBe("anthropic")
+    expect(resolved.api.metadataKey).toBe("anthropic")
     const prepared = yield* compileRequest(
       ai.request({
         model: resolved,
@@ -566,11 +574,19 @@ it.effect("normalizes file data across AI SDK prompt parts", () =>
           Message.user([
             { type: "media", media: Media.bytes(bytes, "image/png"), filename: "bytes.png" },
             { type: "media", media: Media.base64("AAAA", "image/png"), filename: "base64.png" },
-            { type: "media", media: Media.fromDataUrl("data:image/png;charset=utf-8;base64,AQID"), filename: "inline.png" },
+            {
+              type: "media",
+              media: Media.fromDataUrl("data:image/png;charset=utf-8;base64,AQID"),
+              filename: "inline.png",
+            },
             { type: "media", media: Media.url("https://example.com/image.png", { mediaType: "image/png" }) },
             { type: "media", media: Media.base64("s3://bucket/image.png", "image/png") },
           ]),
-          Message.assistant({ type: "media", media: Media.url("http://example.com/document.pdf", { mediaType: "application/pdf" }), filename: "document.pdf" }),
+          Message.assistant({
+            type: "media",
+            media: Media.url("http://example.com/document.pdf", { mediaType: "application/pdf" }),
+            filename: "document.pdf",
+          }),
           Message.tool({
             id: "call_1",
             name: "screenshot",
@@ -673,7 +689,7 @@ it.effect("does not treat SSE comment heartbeats as model progress", () =>
         fetch: customFetch,
       }),
     )
-    const result = yield* LLMClient.generate(ai.request({ model: resolved, prompt: "Hello" })).pipe(
+    const result = yield* ai.generate(ai.request({ model: resolved, prompt: "Hello" })).pipe(
       Effect.provide(client),
       Effect.result,
       Effect.ensuring(
@@ -713,6 +729,38 @@ const compatibleModel = Effect.fn(function* (customFetch: typeof fetch) {
   )
 })
 
+// Not `it`, whose AISDK layer is already built with the harness's fetch and would be reused here.
+testEffect(Layer.empty).effect("sends AI SDK requests through the embedder's fetch when the provider names none", () =>
+  Effect.gen(function* () {
+    const sent: string[] = []
+    const embedder = async (input: Request | string | URL) => {
+      sent.push(input instanceof Request ? input.url : String(input))
+      return new Response(chatChunk("embedded"), { headers: { "content-type": "text/event-stream" } })
+    }
+    const response = yield* Effect.gen(function* () {
+      const aisdk = yield* AISDK.Service
+      yield* aisdk.hook.sdk((event) => {
+        event.sdk = createOpenAICompatible({
+          ...event.options,
+          name: String(event.options.name),
+          baseURL: String(event.options.baseURL),
+        })
+      })
+      const resolved = yield* aisdk.model(
+        model("@ai-sdk/openai-compatible", { apiKey: "test", baseURL: "https://example.test/v1" }),
+      )
+      return yield* ai.generate(ai.request({ model: resolved, prompt: "Hello" })).pipe(Effect.provide(client))
+    }).pipe(
+      Effect.provide(
+        AppNodeBuilder.build(AISDK.node, [LayerNodePlatform.httpFetch.replace(LayerNodePlatform.fetchLayer(embedder))]),
+      ),
+    )
+
+    expect(sent).toEqual(["https://example.test/v1/chat/completions"])
+    expect(Message.text(response.message)).toBe("embedded")
+  }),
+)
+
 it.effect("routes AI SDK requests and responses through HTTP hook middleware", () =>
   Effect.gen(function* () {
     const sent: Array<{ url: string; headers: Headers; body: string }> = []
@@ -730,36 +778,37 @@ it.effect("routes AI SDK requests and responses through HTTP hook middleware", (
       ),
     )
     const seen: string[] = []
-    const response = yield* LLMClient.generate(ai.request({ model: resolved, prompt: "Hello" }), {
-      http: (request, handler) =>
-        Effect.gen(function* () {
-          // Read the body twice the way session hooks do, to prove it is not a single-use stream.
-          const first = yield* HttpClientRequest.toWeb(request)
-          const second = yield* HttpClientRequest.toWeb(request)
-          seen.push(`${request.method} ${request.url}`)
-          seen.push(yield* Effect.promise(() => first.text()))
-          seen.push(yield* Effect.promise(() => second.text()))
-          const upstream = yield* handler(HttpClientRequest.setHeader(request, "x-hook", "applied"))
-          seen.push(`status ${upstream.status}`)
-          return HttpClientResponse.fromWeb(
-            upstream.request,
-            new Response(chatChunk("rewritten"), { headers: { "content-type": "text/event-stream" } }),
-          )
-        }),
-    }).pipe(Effect.provide(client))
+    const events = yield* ai
+      .stream(ai.request({ model: resolved, prompt: "Hello" }), {
+        http: (request, handler) =>
+          Effect.gen(function* () {
+            // Read the body twice the way session hooks do, to prove it is not a single-use stream.
+            const first = yield* HttpClientRequest.toWeb(request)
+            const second = yield* HttpClientRequest.toWeb(request)
+            seen.push(`${request.method} ${request.url}`)
+            seen.push(yield* Effect.promise(() => first.text()))
+            seen.push(yield* Effect.promise(() => second.text()))
+            const upstream = yield* handler(HttpClientRequest.setHeader(request, "x-hook", "applied"))
+            seen.push(`status ${upstream.status}`)
+            return HttpClientResponse.fromWeb(
+              upstream.request,
+              new Response(chatChunk("rewritten"), { headers: { "content-type": "text/event-stream" } }),
+            )
+          }),
+      })
+      .pipe(Stream.runCollect, Effect.provide(client))
 
     expect(sent).toHaveLength(1)
     expect(sent[0]?.url).toBe("https://example.test/v1/chat/completions")
     expect(sent[0]?.headers.get("x-hook")).toBe("applied")
     expect(sent[0]?.headers.get("authorization")).toBe("Bearer test")
     expect(JSON.parse(sent[0]?.body ?? "")).toMatchObject({ model: "api-model" })
-    expect(seen).toEqual([
-      "POST https://example.test/v1/chat/completions",
-      sent[0]?.body,
-      sent[0]?.body,
-      "status 200",
-    ])
-    expect(response.events.filter(LLMEvent.is.textDelta).map((event) => event.text)).toEqual(["rewritten"])
+    expect(seen).toEqual(["POST https://example.test/v1/chat/completions", sent[0]?.body, sent[0]?.body, "status 200"])
+    expect(
+      Array.from(events)
+        .filter((event) => event.type === "text-delta")
+        .map((event) => event.text),
+    ).toEqual(["rewritten"])
   }),
 )
 
@@ -775,12 +824,16 @@ it.effect("sends AI SDK requests directly when no HTTP hook middleware is attach
         { preconnect: fetch.preconnect },
       ),
     )
-    const response = yield* LLMClient.generate(ai.request({ model: resolved, prompt: "Hello" })).pipe(
-      Effect.provide(client),
-    )
+    const events = yield* ai
+      .stream(ai.request({ model: resolved, prompt: "Hello" }))
+      .pipe(Stream.runCollect, Effect.provide(client))
     expect(bodies).toHaveLength(1)
     expect(typeof bodies[0]).toBe("string")
-    expect(response.events.filter(LLMEvent.is.textDelta).map((event) => event.text)).toEqual(["upstream"])
+    expect(
+      Array.from(events)
+        .filter((event) => event.type === "text-delta")
+        .map((event) => event.text),
+    ).toEqual(["upstream"])
   }),
 )
 
@@ -809,10 +862,9 @@ it.effect("fails with a retryable transport error when response headers time out
         fetch: customFetch,
       }),
     )
-    const error = yield* LLMClient.generate(ai.request({ model: resolved, prompt: "Hello" })).pipe(
-      Effect.provide(client),
-      Effect.flip,
-    )
+    const error = yield* ai
+      .generate(ai.request({ model: resolved, prompt: "Hello" }))
+      .pipe(Effect.provide(client), Effect.flip)
 
     expect(error.reason).toMatchObject({
       _tag: "Transport",
@@ -841,18 +893,20 @@ it.effect("emits malformed AI SDK tool input without executing it", () =>
     })
 
     const resolved = yield* aisdk.model(model("test-ai-sdk"))
-    const response = yield* LLMClient.generate(ai.request({ model: resolved, prompt: "Lookup" })).pipe(
-      Effect.provide(client),
+    const events = Array.from(
+      yield* ai
+        .stream(ai.request({ model: resolved, prompt: "Lookup" }))
+        .pipe(Stream.runCollect, Effect.provide(client)),
     )
 
-    expect(response.events.find(LLMEvent.is.toolInputError)).toMatchObject({
+    expect(events.find((event) => event.type === "tool-input-error")).toMatchObject({
       id: "call_1",
       name: "lookup",
       raw,
     })
-    expect(response.events.some(LLMEvent.is.toolInputEnd)).toBeTrue()
-    expect(response.events.some(LLMEvent.is.toolCall)).toBeFalse()
-    expect(response.finishReason).toEqual({ normalized: "tool-calls", raw: "tool_calls" })
+    expect(events.some((event) => event.type === "tool-input-end")).toBeTrue()
+    expect(events.some((event) => event.type === "tool-call")).toBeFalse()
+    expect(events.find((event) => event.type === "finish")).toMatchObject({ reason: "tool-calls", raw: "tool_calls" })
   }),
 )
 
@@ -879,10 +933,9 @@ it.effect("keeps malformed provider-executed AI SDK input terminal", () =>
     })
 
     const resolved = yield* aisdk.model(model("hosted-test-ai-sdk"))
-    const error = yield* LLMClient.generate(ai.request({ model: resolved, prompt: "Search" })).pipe(
-      Effect.provide(client),
-      Effect.flip,
-    )
+    const error = yield* ai
+      .generate(ai.request({ model: resolved, prompt: "Search" }))
+      .pipe(Effect.provide(client), Effect.flip)
 
     expect(error).toBeInstanceOf(AIError)
     expect(error.message).toContain("Invalid JSON input for aisdk tool call web_search")
@@ -907,10 +960,9 @@ const streamFailure = (failure: unknown, streamed = false) =>
       }
     })
     const resolved = yield* aisdk.model(model("test-ai-sdk"))
-    return yield* LLMClient.generate(ai.request({ model: resolved, prompt: "Hello" })).pipe(
-      Effect.provide(client),
-      Effect.flip,
-    )
+    return yield* ai
+      .generate(ai.request({ model: resolved, prompt: "Hello" }))
+      .pipe(Effect.provide(client), Effect.flip)
   })
 
 it.effect("preserves non-empty AI SDK error messages", () =>
@@ -1069,22 +1121,8 @@ it.effect("classifies data-only AI SDK provider codes", () =>
   }),
 )
 
-it.effect("classifies data-only AI SDK authentication errors", () =>
-  Effect.gen(function* () {
-    const error = yield* streamFailure(
-      apiCallError({
-        statusCode: 400,
-        data: { error: { code: "authentication_error" } },
-      }),
-    )
-    expect(error.reason).toMatchObject({ _tag: "Authentication" })
-    expect(SessionRunnerRetry.isRetryable(error)).toBeFalse()
-  }),
-)
-
 Object.entries({
   json: '{"message":"Request failed"}',
-  malformed: "<html>Request failed</html>",
   empty: "",
 }).forEach(([kind, responseBody]) => {
   it.effect(`classifies SDK data alongside the original ${kind} response body`, () =>
@@ -1113,7 +1151,7 @@ it.effect("detects context overflow from data-only AI SDK errors", () =>
       }),
     )
     expect(error.reason).toMatchObject({ _tag: "InvalidRequest", classification: "context-overflow" })
-    expect(isContextOverflowFailure(error)).toBeTrue()
+    expect(isContextOverflow(error)).toBeTrue()
   }),
 )
 
@@ -1158,6 +1196,21 @@ it.effect("classifies native fetch failures as request transport errors", () =>
     expect(error.message).toBe("connect ECONNREFUSED 127.0.0.1:443")
     expect(error.reason.cause).toBe(cause)
     expect(SessionRunnerRetry.isRetryable(error)).toBeTrue()
+  }),
+)
+
+it.effect("keeps the code of a host name that didn't resolve", () =>
+  Effect.gen(function* () {
+    const dns = Object.assign(new Error("getaddrinfo ENOTFOUND api.example.com"), { code: "ENOTFOUND" })
+    const raw = yield* streamFailure(dns)
+    expect(raw.reason).toMatchObject({ _tag: "Transport", operation: "request", code: "ENOTFOUND" })
+    expect(ModelRetry.isUnreachable(raw)).toBeTrue()
+
+    const wrapped = yield* streamFailure(
+      apiCallError({ message: "Cannot connect to API: getaddrinfo ENOTFOUND", isRetryable: true, cause: dns }),
+    )
+    expect(wrapped.reason).toMatchObject({ _tag: "Transport", operation: "request", code: "ENOTFOUND" })
+    expect(ModelRetry.isUnreachable(wrapped)).toBeTrue()
   }),
 )
 

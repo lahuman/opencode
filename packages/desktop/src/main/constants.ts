@@ -1,6 +1,7 @@
 import { app } from "electron"
 import { ENTERPRISE_ENABLED } from "../enterprise"
 import { desktopRuntimeFeatures, type Channel } from "./runtime-features"
+import { resolveIdentity } from "./identity"
 
 const raw = import.meta.env.OPENCODE_CHANNEL
 export const CHANNEL: Channel = raw === "local" || raw === "dev" || raw === "beta" || raw === "prod" ? raw : "dev"
@@ -27,3 +28,5 @@ export const RUNTIME_FEATURES = desktopRuntimeFeatures({
   enterprise: ENTERPRISE_ENABLED,
 })
 export const UPDATER_ENABLED = RUNTIME_FEATURES.updater
+
+export const APP_USER_MODEL_ID = ENTERPRISE_ENABLED ? APP_ID : resolveIdentity(CHANNEL, app.isPackaged).appUserModelID

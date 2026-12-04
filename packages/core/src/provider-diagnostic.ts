@@ -2,12 +2,12 @@ export * as ProviderDiagnostic from "./provider-diagnostic.js"
 
 import type { FailureKind, Input, Result } from "@opencode/schema/provider-diagnostic"
 import type { Provider } from "@opencode/schema/provider"
-import { AIError, ai, LLMClient } from "@opencode/ai/effect"
+import { AI, AIError, Message, ai } from "@opencode/ai/effect"
 import { Cause, Context, Effect, Layer, Option, Schema, Stream } from "effect"
 import { Model } from "./model.js"
 import { ModelResolver } from "./model-resolver.js"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
-import { llmClient } from "./effect/app-node-platform.js"
+import { aiClient } from "./effect/app-node-platform.js"
 import { Enterprise } from "./enterprise.js"
 type Stage = "basic" | "streaming" | "toolCall"
 const decodeProbeInput = Schema.decodeUnknownOption(
@@ -120,7 +120,7 @@ const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const resolver = yield* ModelResolver.Service
-    const llm = yield* LLMClient.Service
+    const llm = yield* AI.Service
     return Service.of({
       run: Effect.fn("ProviderDiagnostic.run")(function* (providerID: Provider.ID, input: Input) {
         const state: { stage: Stage } = { stage: "basic" }
@@ -163,7 +163,7 @@ const layer = Layer.effect(
               return failure("basic", "response")
           } else {
             const basic = yield* llm.generate(request).pipe(Effect.timeout("15 seconds"))
-            if (!basic.text.trim()) return failure("basic", "response")
+            if (!Message.text(basic.message).trim()) return failure("basic", "response")
           }
           state.stage = "streaming"
           const streamed = yield* llm.stream(request).pipe(Stream.runCollect, Effect.timeout("15 seconds"))
@@ -173,7 +173,7 @@ const layer = Layer.effect(
             streamed.some(
               (event) =>
                 (event.type === "step-finish" || event.type === "finish") &&
-                event.reason.normalized === "content-filter",
+                event.reason === "content-filter",
             )
           )
             return failure("streaming", "stream")
@@ -196,8 +196,8 @@ const layer = Layer.effect(
               )
               .pipe(Effect.timeout("15 seconds"))
             if (
-              result.finishReason.normalized === "content-filter" ||
-              !result.toolCalls.some(
+              result.finish.reason === "content-filter" ||
+              !Message.toolCalls(result.message).some(
                 (call) => call.name === "enterprise_probe" && Option.isSome(decodeProbeInput(call.input)),
               )
             )
@@ -242,7 +242,7 @@ const layer = Layer.effect(
   }),
 )
 
-export const node = makeLocationNode({ service: Service, layer, deps: [ModelResolver.node, llmClient] })
+export const node = makeLocationNode({ service: Service, layer, deps: [ModelResolver.node, aiClient] })
 
 function causes(error: unknown, seen = new Set<unknown>()): unknown[] {
   if (seen.has(error)) return []

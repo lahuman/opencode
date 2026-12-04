@@ -191,6 +191,7 @@ mock.module("electron", () => ({
     relaunch() {},
   },
   BrowserWindow: FakeBrowserWindow,
+  systemPreferences: {},
   crashReporter: {},
   dialog: {},
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },

@@ -1,5 +1,6 @@
 import { ENTERPRISE_ENABLED } from "../../enterprise"
 import electron, { type BrowserWindow } from "electron"
+import { schemes } from "@opencode/gui-plugins/schemes"
 
 export const rendererProtocol = "oc"
 
@@ -49,6 +50,7 @@ export function isTrustedRendererDocument(value: string) {
 // before it loads anything else.
 export function registerRendererScheme() {
   electron.protocol.registerSchemesAsPrivileged([
+    ...schemes,
     {
       scheme: rendererProtocol,
       privileges: {

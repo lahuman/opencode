@@ -4,6 +4,7 @@ import { setPinchZoomEnabled, setZoomLevel, webviewZoom, zoomLevel } from "../wi
 import { windowFullscreen } from "../window/fullscreen"
 import { DragCancelEvent } from "../../shared/ipc-transport"
 import { createPluginBridge } from "../plugins"
+import { createDeepLinks } from "../startup/deep-links"
 import { createDesktopFiles } from "./files"
 import { createDesktopMenuAction } from "./menu"
 import { createDesktopNotify } from "./notifications"
@@ -13,6 +14,7 @@ import { ENTERPRISE_PROFILE, createEnterpriseRendererNetwork, createEnterpriseUR
 export type DesktopWindowState = {
   id: string
   version: string
+  settingsWindow?: boolean
 }
 
 export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWindowState): Platform {
@@ -24,6 +26,8 @@ export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWind
     version: windowState.version,
     windowID: windowState.id,
     enterprise: window.electron.enterprise,
+    settingsWindow: windowState.settingsWindow,
+    openSettingsWindow: (url) => api.openSettingsWindow(url),
     ...createDesktopFiles(api, os),
     openExternal: createEnterpriseURLHandler(ENTERPRISE_PROFILE, (url) => api.openExternal(url)),
     openBrowser: async (url) =>
@@ -33,7 +37,9 @@ export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWind
     setForceFocus: (enabled) => api.setForceFocus(enabled),
     recordFatalRendererError: (error) => api.recordFatalRendererError(error),
     restart: async () => api.relaunch(),
-    notify: createDesktopNotify(api),
+    ...createDesktopNotify(api, os),
+    onSystemResume: (callback) => api.onSystemResumed(callback),
+    requestAttention: () => api.requestAttention(),
     fetch: createEnterpriseRendererNetwork(ENTERPRISE_PROFILE, { openLink: () => {}, fetch }).fetch,
     webviewZoom,
     zoomLevel,
@@ -44,8 +50,15 @@ export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWind
     setTrafficLightsPosition: (position) => api.setTrafficLightsPosition(position),
     getPinchZoomEnabled: () => api.getPinchZoomEnabled(),
     setPinchZoomEnabled,
-    getSpellcheckEnabled: () => api.getSpellcheckEnabled(),
-    setSpellcheckEnabled: (enabled) => api.setSpellcheckEnabled(enabled),
+    ...(!ENTERPRISE_PROFILE.enabled && {
+      getSpellcheckEnabled: () => api.getSpellcheckEnabled(),
+      setSpellcheckEnabled: (enabled: boolean) => api.setSpellcheckEnabled(enabled),
+    }),
+    getSmoothScrollingEnabled: () => api.getSmoothScrollingEnabled(),
+    setSmoothScrollingEnabled: (enabled) => api.setSmoothScrollingEnabled(enabled),
+    getKeepServiceRunning: () => api.getKeepServiceRunning(),
+    setKeepServiceRunning: (enabled) => api.setKeepServiceRunning(enabled),
+    onDeepLinks: createDeepLinks(api),
     onDragCancel: (callback) => {
       window.addEventListener(DragCancelEvent, callback)
 

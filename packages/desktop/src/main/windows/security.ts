@@ -81,11 +81,19 @@ function registerPermissionHandlers(session: Session) {
   return allowed
 }
 
+/**
+ * Whether the window's document may receive the plugin port. A port carries no sender frame, so only the app's own
+ * document may: a page the window was navigated to, or a document of another origin, gets none.
+ */
+export function receivesPluginPort(win: { isDestroyed(): boolean; webContents: { isDestroyed(): boolean; mainFrame: { url: string } } }) {
+  return !win.isDestroyed() && !win.webContents.isDestroyed() && isRendererUrl(win.webContents.mainFrame.url)
+}
+
 export function wireNavigationPolicy(win: BrowserWindow, openExternalURL: (url: string) => unknown) {
   if (ENTERPRISE_PROFILE.enabled) {
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
     const guard = (event: Electron.Event, url: string) => {
-      if (!isTrustedRendererDocument(url)) event.preventDefault()
+      if (!rendererDocument(url)) event.preventDefault()
     }
     win.webContents.on("will-navigate", guard)
     win.webContents.on("will-redirect", guard)

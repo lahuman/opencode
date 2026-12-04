@@ -51,6 +51,7 @@ mock.module("@opencode/app/desktop", () => ({
   usePluginServers: () => ({ ready: () => false, list: () => [] }),
   useCurrentRoute: () => ({ type: "home" }),
   useTabs: () => ({}),
+  useWindowTabActivity: () => () => undefined,
 }))
 mock.module("@opencode/ui/logo", () => ({ Splash: () => document.createElement("span") }))
 mock.module("@opencode/ui/theme/context", () => ({
@@ -86,8 +87,10 @@ const api = {
   onZoomChanged() {},
   getWindowID: () => "renderer-index-window",
   getWindowBootstrap: () => ({ firstLaunchPending: false, packaged: true }),
-  onStoreChanged() {},
+  onStoreChanged: () => () => {},
+  getStorageSnapshot: async () => ({}),
   onDeepLink: () => () => undefined,
+  onSidecarChanged: () => () => undefined,
   onMenuCommand() {},
   onPinchZoomEnabledChanged() {},
   onWindowFullscreenChanged() {},
@@ -143,3 +146,4 @@ const failures = await Promise.all(
 await rendererFetch(new Request("https://llm.corp.example/v1/models", { method: "POST" }))
 
 console.log(JSON.stringify({ documentTitle: document.title, openLinkCalls, fetchCalls, failures }))
+process.exit(0)

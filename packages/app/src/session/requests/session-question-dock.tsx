@@ -1,4 +1,3 @@
-import { Show } from "solid-js"
 import type { FormAnswer, FormInfo } from "@opencode/client/promise"
 import { useSettings } from "@/settings/model"
 import { useLocal } from "@/providers/models/selection"
@@ -6,7 +5,6 @@ import { useData } from "@/runtime/server/current"
 import { usePlatform } from "@/runtime/platform/platform"
 import { isPlanBuildApproval } from "./plan-build-approval"
 import { SessionQuestionDockClassic } from "./session-question-dock-classic"
-import { SessionQuestionDockExperimental } from "./session-question-dock-experimental"
 
 export function SessionQuestionDock(props: { request: FormInfo; onSubmit: () => void }) {
   const settings = useSettings()
@@ -27,12 +25,5 @@ export function SessionQuestionDock(props: { request: FormInfo; onSubmit: () => 
     local.agent.setDefault("build")
   }
 
-  return (
-    <Show
-      when={settings.general.newQuestionUI()}
-      fallback={<SessionQuestionDockClassic {...props} onAnswered={onAnswered} />}
-    >
-      <SessionQuestionDockExperimental {...props} onAnswered={onAnswered} />
-    </Show>
-  )
+  return <SessionQuestionDockClassic {...props} onAnswered={onAnswered} composer={settings.general.questionComposer()} />
 }

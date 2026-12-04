@@ -1,9 +1,10 @@
 import path from "node:path"
 import { describe, expect } from "bun:test"
-import { Effect, Layer, Stream } from "effect"
+import { Cause, Effect, Exit, Layer, Stream } from "effect"
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
 import { Artifact } from "@opencode/core/artifact"
 import { Config } from "@opencode/core/config"
+import { Flag } from "@opencode/core/flag"
 import { Image } from "@opencode/core/image"
 import { Location } from "@opencode/core/location"
 import { Permission } from "@opencode/core/permission"
@@ -41,7 +42,16 @@ const buildLayer = (artifactsEnabled: boolean, dir: string) => {
     : []
   const ref = Location.Ref.make({ directory: AbsolutePath.make(dir) })
   return AppNodeBuilder.build(
-    LayerNode.group([Artifact.node, Config.node, Global.node, Location.node, Permission.node, Session.node, Tool.node]),
+    LayerNode.group([
+      Artifact.node,
+      Config.node,
+      Flag.node,
+      Global.node,
+      Location.node,
+      Permission.node,
+      Session.node,
+      Tool.node,
+    ]),
     [
       Config.node.replace(Config.testLayer(entries)),
       Global.node.replace(Global.layerWith({ data: path.join(dir, ".data") })),
@@ -200,6 +210,37 @@ describe("experimental.artifacts service and tools", () => {
           })
           .pipe(Effect.flip)
         expect(traversal).toBeInstanceOf(Artifact.InvalidError)
+      }).pipe(Effect.provide(buildLayer(true, dir)))
+    }),
+  )
+
+  it.live("applies concurrent updates of the same artifact without racing on rename", () =>
+    Effect.gen(function* () {
+      const dir = (yield* tmpdirScoped("opencode-artifact-race-")).path
+      yield* Effect.gen(function* () {
+        const artifacts = yield* Artifact.Service
+        const created = yield* artifacts.create({
+          title: "Race",
+          files: { "index.html": "<h1>v0</h1>", "assets/base.txt": "base" },
+        })
+        // Every writer stages and swaps the same directory, so overlapping renames must not
+        // pull the directory out from under another writer.
+        const exits = yield* Effect.forEach(
+          Array.from({ length: 16 }, (_, index) => index),
+          (index) =>
+            artifacts
+              .update(created.id, {
+                title: `Revision ${index}`,
+                files: {
+                  "index.html": `<h1>v${index}</h1>`,
+                  [`assets/${index}.txt`]: "x".repeat(256 * 1024),
+                },
+              })
+              .pipe(Effect.exit),
+          { concurrency: "unbounded" },
+        )
+        const failures = exits.flatMap((exit) => (Exit.isFailure(exit) ? [Cause.pretty(exit.cause)] : []))
+        expect(failures).toEqual([])
       }).pipe(Effect.provide(buildLayer(true, dir)))
     }),
   )

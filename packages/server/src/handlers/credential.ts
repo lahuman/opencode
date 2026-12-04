@@ -1,5 +1,6 @@
 import { Credential } from "@opencode/core/credential"
 import { FileSystem } from "@opencode/core/filesystem"
+import { Integration } from "@opencode/core/integration"
 import { Location } from "@opencode/core/location"
 import { LocationServiceMap } from "@opencode/core/location-services"
 import { AbsolutePath } from "@opencode/core/schema"
@@ -20,14 +21,14 @@ export const CredentialHandler = HttpApiBuilder.group(Api, "server.credential", 
     return handlers
       .handle(
         "credential.list",
-        Effect.fn(function* () {
+        Effect.fnUntraced(function* () {
           const credential = yield* Credential.Service
           return { data: entries(yield* credential.all()) }
         }),
       )
       .handle(
         "credential.create",
-        Effect.fn(function* (ctx) {
+        Effect.fnUntraced(function* (ctx) {
           yield* requireConnectable(ctx.payload.integrationID).pipe(
             Effect.provide(services),
             // The global config directory always exists.
@@ -53,7 +54,7 @@ export const CredentialHandler = HttpApiBuilder.group(Api, "server.credential", 
       )
       .handle(
         "credential.update",
-        Effect.fn(function* (ctx) {
+        Effect.fnUntraced(function* (ctx) {
           const credential = yield* Credential.Service
           yield* credential
             .update(ctx.params.credentialID, { label: ctx.payload.label })
@@ -68,7 +69,7 @@ export const CredentialHandler = HttpApiBuilder.group(Api, "server.credential", 
       )
       .handle(
         "credential.activate",
-        Effect.fn(function* (ctx) {
+        Effect.fnUntraced(function* (ctx) {
           const credential = yield* Credential.Service
           yield* credential
             .activate(ctx.params.credentialID)
@@ -83,16 +84,16 @@ export const CredentialHandler = HttpApiBuilder.group(Api, "server.credential", 
       )
       .handle(
         "credential.remove",
-        Effect.fn(function* (ctx) {
-          const credential = yield* Credential.Service
-          yield* credential
-            .remove(ctx.params.credentialID)
-            .pipe(
-              Effect.catchTag(
-                "Credential.DisabledError",
-                (error) => new InvalidRequestError({ message: error.message, kind: "credential_persistence_disabled" }),
-              ),
-            )
+        Effect.fnUntraced(function* (ctx) {
+          // Removal goes through Integration so a sign-in method can revoke the credential remotely first.
+          // The global config directory always exists.
+          const integrations = yield* Integration.Service.pipe(Effect.provide(services), Effect.orDie)
+          yield* integrations.connection.remove(ctx.params.credentialID).pipe(
+            Effect.catchTag(
+              "Credential.DisabledError",
+              (error) => new InvalidRequestError({ message: error.message, kind: "credential_persistence_disabled" }),
+            ),
+          )
           return HttpApiSchema.NoContent.make()
         }),
       )

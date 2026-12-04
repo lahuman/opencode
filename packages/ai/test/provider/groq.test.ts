@@ -9,12 +9,10 @@ import { weatherTool } from "../recorded-scenarios.js"
 
 it.effect("Groq reuses Chat streaming and defaults to parsed reasoning", () =>
   Effect.gen(function* () {
-    expect(Groq.protocol.stream).toBe(OpenAIChat.protocol.stream)
-    const model = Groq.configure({ apiKey: "fixture" }).model("llama-3.3-70b-versatile")
-    expect(model.route.endpoint.baseURL).toBe("https://api.groq.com/openai/v1")
-    const compiled = yield* compileRequest(
-      ai.request({ model, prompt: "Hello", tools: [weatherTool], generation: { maxTokens: 64 } }),
-    )
+    const model = Groq.groq({ apiKey: "fixture" }).model("llama-3.3-70b-versatile")
+    expect(model.api.protocol.stream).toBe(OpenAIChat.protocol.stream)
+    expect(model.api.baseURL).toBe("https://api.groq.com/openai/v1")
+    const compiled = yield* compileRequest(ai.request({ model, prompt: "Hello", tools: [weatherTool], maxTokens: 64 }))
     expect(compiled.body).toMatchObject({
       max_completion_tokens: 64,
       stream_options: { include_usage: true },
@@ -49,9 +47,9 @@ it.effect("Groq lowers its own options for custom catalog identities and endpoin
         providerOptions: { parallelToolCalls: false, includeReasoning: false },
       }),
     )
-    expect(model.route.endpoint.baseURL).toBe("https://gateway.example/v1")
-    expect(model.route.defaults.headers).toEqual({ "x-client": "test" })
-    expect(model.route.defaults.http?.body).toEqual({ custom: "value" })
+    expect(model.api.baseURL).toBe("https://gateway.example/v1")
+    expect(model.options?.http?.headers).toEqual({ "x-client": "test" })
+    expect(model.options?.http?.body).toEqual({ custom: "value" })
     expect(compiled.body).toMatchObject({
       reasoning_effort: "default",
       reasoning_format: "parsed",
@@ -67,7 +65,7 @@ it.effect("Groq lowers its own options for custom catalog identities and endpoin
 
 it.effect("Groq honors disableParallelToolUse and sends parallel_tool_calls only with tools", () =>
   Effect.gen(function* () {
-    const model = Groq.configure({ apiKey: "fixture" }).model("openai/gpt-oss-20b")
+    const model = Groq.groq({ apiKey: "fixture" }).model("openai/gpt-oss-20b")
     const withTools = yield* compileRequest(
       ai.request({
         model,
@@ -88,7 +86,7 @@ it.effect("Groq replays reasoning only when present and preserves explicit reaso
   Effect.gen(function* () {
     const compiled = yield* compileRequest(
       ai.request({
-        model: Groq.configure({ apiKey: "fixture" }).model("openai/gpt-oss-20b"),
+        model: Groq.groq({ apiKey: "fixture" }).model("openai/gpt-oss-20b"),
         messages: [
           Message.user("Think"),
           Message.assistant([
@@ -114,7 +112,7 @@ it.effect("Groq omits reasoning_format for the GPT-OSS family by default", () =>
   Effect.gen(function* () {
     for (const id of ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "openai/gpt-oss-safeguard-20b"]) {
       const compiled = yield* compileRequest(
-        ai.request({ model: Groq.configure({ apiKey: "fixture" }).model(id), prompt: "Hello" }),
+        ai.request({ model: Groq.groq({ apiKey: "fixture" }).model(id), prompt: "Hello" }),
       )
       expect(compiled.body.reasoning_format).toBeUndefined()
       expect(compiled.body.include_reasoning).toBeUndefined()
@@ -126,7 +124,7 @@ it.effect("Groq validates option types", () =>
   Effect.gen(function* () {
     const error = yield* compileRequest(
       ai.request({
-        model: Groq.configure({ apiKey: "fixture" }).model("qwen"),
+        model: Groq.groq({ apiKey: "fixture" }).model("qwen"),
         prompt: "Hello",
         providerOptions: { includeReasoning: "false" },
       }),

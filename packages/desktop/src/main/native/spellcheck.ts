@@ -1,4 +1,5 @@
 import { app, session, type MenuItemConstructorOptions } from "electron"
+import { ENTERPRISE_ENABLED } from "../../enterprise"
 import { SPELLCHECK_ENABLED_KEY, SPELLCHECK_LANGUAGES_KEY } from "../storage/keys"
 import { getStore } from "../storage/store"
 import { defaultSpellcheckLanguages } from "./spellcheck-languages"
@@ -9,6 +10,8 @@ import { nativeLanguageOptions, nativeT } from "./translations"
 const choosesLanguages = process.platform !== "darwin"
 
 export function applySpellcheck() {
+  if (ENTERPRISE_ENABLED) return
+
   // Setting languages also turns the spellchecker on, so the stored on/off state goes last.
   if (choosesLanguages) session.defaultSession.setSpellCheckerLanguages(spellcheckLanguages())
 
@@ -16,10 +19,12 @@ export function applySpellcheck() {
 }
 
 export function getSpellcheckEnabled() {
-  return getStore().get(SPELLCHECK_ENABLED_KEY) !== false
+  return !ENTERPRISE_ENABLED && getStore().get(SPELLCHECK_ENABLED_KEY) !== false
 }
 
 export function setSpellcheckEnabled(enabled: boolean) {
+  if (ENTERPRISE_ENABLED) return
+
   getStore().set(SPELLCHECK_ENABLED_KEY, enabled)
   session.defaultSession.setSpellCheckerEnabled(enabled)
 }
@@ -27,6 +32,8 @@ export function setSpellcheckEnabled(enabled: boolean) {
 // Mirrors the Spellcheck menu in chat apps: a checkbox, and a dictionary picker where Electron owns
 // the dictionaries.
 export function spellcheckMenuItems(): MenuItemConstructorOptions[] {
+  if (ENTERPRISE_ENABLED) return []
+
   const enabled = getSpellcheckEnabled()
   const current = session.defaultSession.getSpellCheckerLanguages()
 

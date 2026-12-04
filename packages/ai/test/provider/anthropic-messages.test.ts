@@ -11,23 +11,32 @@ import {
   ToolCallPart,
   ToolDefinition,
   Usage,
+  MediaPart,
+  LanguageModel,
 } from "../../src/effect.js"
-import { Auth, Endpoint, LLMClient, Route } from "../../src/route.js"
-import { compileRequest } from "../../src/route/client.js"
+import { Api } from "../../src/api.js"
+import { Auth } from "../../src/route/auth.js"
+import { compileRequest, prepareTransport } from "../../src/route/client.js"
 import { AnthropicMessages } from "../../src/protocols/anthropic-messages.js"
-import { GoogleVertexMessages, Meta } from "../../src/providers.js"
+import { GoogleVertex } from "../../src/providers/google-vertex.js"
+import { Meta } from "../../src/providers/meta.js"
 import { continuationRequest, nativeAnthropicMessagesContinuation } from "../continuation-scenarios.js"
 import { it } from "../lib/effect.js"
 import { dynamicResponse, fixedResponse } from "../lib/http.js"
 import { sseEvents, sseNamedEvent, sseRaw } from "../lib/sse.js"
+import { generateResponse } from "../lib/response.js"
 
-const model = AnthropicMessages.route
-  .with({ endpoint: { baseURL: "https://api.anthropic.test/v1/" }, auth: Auth.header("x-api-key", "test") })
-  .model({ id: "claude-sonnet-4-5" })
+const anthropicApi = AnthropicMessages.api.with({
+  baseURL: "https://api.anthropic.test/v1/",
+  auth: Auth.header("x-api-key", "test"),
+  metadataKey: "anthropic",
+})
 
-const opus48 = AnthropicMessages.route
-  .with({ endpoint: { baseURL: "https://api.anthropic.test/v1/" }, auth: Auth.header("x-api-key", "test") })
-  .model({ id: "claude-opus-4-8" })
+const anthropicModel = (id: string, provider = "anthropic") => LanguageModel.make({ id, provider, api: anthropicApi })
+
+const model = anthropicModel("claude-sonnet-4-5")
+
+const opus48 = anthropicModel("claude-opus-4-8")
 
 const compileUnsignedReasoning = (model: LLMRequest["model"]) =>
   compileRequest(
@@ -38,21 +47,21 @@ const compileUnsignedReasoning = (model: LLMRequest["model"]) =>
     }),
   )
 
-const vertexOpus48 = GoogleVertexMessages.configure({
+const vertexOpus48 = GoogleVertex.googleVertex({
   accessToken: "test",
   location: "global",
   project: "test",
-}).model("claude-opus-4-8")
+}).model("claude-opus-4-8", { api: "messages" })
 
 const request = ai.request({
-  id: "req_1",
   model,
   system: { type: "text", text: "You are concise.", cache: new CacheHint({ type: "ephemeral" }) },
   prompt: "Say hello.",
   // This fixture predates the `cache: "auto"` default; pin the policy off so
   // existing wire-shape assertions only see the manual hint on the system part.
   cache: "none",
-  generation: { maxTokens: 20, temperature: 0 },
+  maxTokens: 20,
+  temperature: 0,
 })
 
 type AnthropicToolResult = Extract<
@@ -147,12 +156,12 @@ describe("Anthropic Messages route", () => {
     Effect.gen(function* () {
       const enabled = yield* compileRequest({
         ...request,
-        generation: { maxTokens: 4_096 },
+        maxTokens: 4_096,
         providerOptions: { thinking: { type: "enabled", budgetTokens: 1_024 } },
       })
       const legacy = yield* compileRequest({
         ...request,
-        generation: { maxTokens: 4_096 },
+        maxTokens: 4_096,
         providerOptions: { thinking: { type: "enabled", budget_tokens: 2_048 } },
       })
       const disabled = yield* compileRequest({ ...request, providerOptions: { thinking: { type: "disabled" } } })
@@ -168,7 +177,7 @@ describe("Anthropic Messages route", () => {
       const thinking = (maxTokens: number) =>
         compileRequest({
           ...request,
-          generation: { maxTokens },
+          maxTokens,
           providerOptions: { thinking: { type: "enabled", budgetTokens: 31_999 } },
         }).pipe(Effect.map((prepared) => prepared.body.thinking))
 
@@ -235,7 +244,7 @@ describe("Anthropic Messages route", () => {
     Effect.gen(function* () {
       const fast = { ...request, providerOptions: { speed: "fast" } }
       const compiled = yield* compileRequest(fast)
-      const prepared = yield* AnthropicMessages.route.prepareTransport(compiled.body, fast)
+      const prepared = yield* prepareTransport(compiled.model.api, compiled.body, fast)
 
       expect(compiled.body.speed).toBe("fast")
       expect(prepared.request.headers["anthropic-beta"]).toBe("interleaved-thinking-2025-05-14,fast-mode-2026-02-01")
@@ -320,9 +329,7 @@ describe("Anthropic Messages route", () => {
       const prepared = yield* Effect.forEach(ids, (id) =>
         compileRequest(
           ai.request({
-            model: AnthropicMessages.route
-              .with({ endpoint: { baseURL: "https://api.anthropic.test/v1/" }, auth: Auth.header("x-api-key", "test") })
-              .model({ id }),
+            model: anthropicModel(id),
             messages: [Message.user("Before."), Message.system("Update."), Message.assistant("After.")],
             cache: "none",
           }),
@@ -373,9 +380,7 @@ describe("Anthropic Messages route", () => {
       const prepared = yield* Effect.forEach(ids, (id) =>
         compileRequest(
           ai.request({
-            model: AnthropicMessages.route
-              .with({ endpoint: { baseURL: "https://api.anthropic.test/v1/" }, auth: Auth.header("x-api-key", "test") })
-              .model({ id }),
+            model: anthropicModel(id),
             messages: [Message.user("Before."), Message.system("Update."), Message.assistant("After.")],
             cache: "none",
           }),
@@ -385,22 +390,6 @@ describe("Anthropic Messages route", () => {
       expect(prepared.map((item) => item.body.messages.some((message) => message.role === "system"))).toEqual(
         ids.map(() => false),
       )
-    }),
-  )
-
-  it.effect("rejects non-text chronological system update content before send", () =>
-    Effect.gen(function* () {
-      const error = yield* compileRequest(
-        ai.request({
-          model: opus48,
-          messages: [
-            Message.user("Before."),
-            Message.make({ role: "system", content: { type: "media", media: Media.base64("AAECAw==", "image/png") } }),
-          ],
-        }),
-      ).pipe(Effect.flip)
-
-      expect(error.message).toContain("Anthropic Messages system messages only support text content for now")
     }),
   )
 
@@ -657,7 +646,6 @@ describe("Anthropic Messages route", () => {
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
         ai.request({
-          id: "req_tool_result",
           model,
           messages: [
             Message.user("What is the weather?"),
@@ -752,7 +740,6 @@ describe("Anthropic Messages route", () => {
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
         ai.request({
-          id: "req_tool_choice_none",
           model,
           tools: [{ name: "lookup", description: "Look things up", inputSchema: { type: "object", properties: {} } }],
           messages: [
@@ -782,7 +769,6 @@ describe("Anthropic Messages route", () => {
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
         ai.request({
-          id: "req_tool_result_image",
           model,
           messages: [
             Message.user("Show me the screenshot."),
@@ -814,7 +800,6 @@ describe("Anthropic Messages route", () => {
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
         ai.request({
-          id: "req_tool_result_image_only",
           model,
           messages: [
             Message.assistant([ToolCallPart.make({ id: "call_1", name: "screenshot", input: {} })]),
@@ -839,7 +824,6 @@ describe("Anthropic Messages route", () => {
     Effect.gen(function* () {
       const error = yield* compileRequest(
         ai.request({
-          id: "req_tool_result_unsupported_media",
           model,
           messages: [
             Message.assistant([ToolCallPart.make({ id: "call_1", name: "fetch", input: {} })]),
@@ -858,17 +842,80 @@ describe("Anthropic Messages route", () => {
     }),
   )
 
+  it.effect("lowers per-part Anthropic media options from provider metadata", () =>
+    Effect.gen(function* () {
+      const prepared = yield* compileRequest(
+        ai.request({
+          model,
+          prompt: [
+            MediaPart.make(Media.base64("AQID", "image/png"), {
+              providerMetadata: {
+                anthropic: { file_id: "file_img", transformations: { oversized_image: "downsize" } },
+              },
+            }),
+            MediaPart.make(Media.url("https://example.com/report.pdf", { mediaType: "application/pdf" }), {
+              filename: "report.pdf",
+              providerMetadata: { anthropic: { context: "Q3", citations: { enabled: true } } },
+            }),
+            MediaPart.make(Media.base64("aGk=", "text/plain"), {
+              filename: "notes.txt",
+              providerMetadata: { anthropic: { title: "Notes" } },
+            }),
+          ],
+          cache: "none",
+        }),
+      )
+
+      expect(prepared.body.messages[0]?.content).toEqual([
+        {
+          type: "image",
+          source: { type: "file", file_id: "file_img" },
+          transformations: { oversized_image: "downsize" },
+        },
+        {
+          type: "document",
+          source: { type: "url", url: "https://example.com/report.pdf" },
+          title: "report.pdf",
+          context: "Q3",
+          citations: { enabled: true },
+        },
+        { type: "document", source: { type: "text", media_type: "text/plain", data: "hi" }, title: "Notes" },
+      ])
+    }),
+  )
+
+  it.effect("rejects invalid per-part Anthropic media options", () =>
+    Effect.gen(function* () {
+      const error = yield* compileRequest(
+        ai.request({
+          model,
+          prompt: [
+            MediaPart.make(Media.base64("AQID", "image/png"), {
+              providerMetadata: { anthropic: { transformations: { oversized_image: "shrink" } } },
+            }),
+          ],
+        }),
+      ).pipe(Effect.flip)
+
+      expect(error.message).toContain("oversized_image")
+    }),
+  )
+
   const video = { type: "video", source: { type: "base64", media_type: "video/mp4", data: "AAECAw==" } }
   const videoFile = { type: "file" as const, uri: "data:video/mp4;base64,AAECAw==", mime: "video/mp4" }
-  const customModel = AnthropicMessages.route.with({ provider: "custom" }).model({ id: "video-model" })
+  const customModel = LanguageModel.make({
+    id: "video-model",
+    provider: "custom",
+    api: AnthropicMessages.api.with({ baseURL: "https://api.anthropic.com/v1", metadataKey: "anthropic" }),
+  })
 
   it.effect("serializes Messages video inputs", () =>
     Effect.gen(function* () {
       const user = ai.request({
         model: customModel,
         prompt: [
-          Message.media(Media.base64("AAECAw==", "video/mp4"), { cache: new CacheHint({ type: "ephemeral" }) }),
-          Message.media(Media.ref("custom", "file_clip", "video/mp4")),
+          MediaPart.make(Media.base64("AAECAw==", "video/mp4"), { cache: new CacheHint({ type: "ephemeral" }) }),
+          MediaPart.make(Media.ref("custom", "file_clip", "video/mp4")),
         ],
         cache: "none",
       })
@@ -905,8 +952,12 @@ describe("Anthropic Messages route", () => {
 
       const native = yield* compileRequest(
         ai.request({
-          model: AnthropicMessages.route.model({ id: "video-model" }),
-          prompt: Message.media(Media.base64("AAECAw==", "video/mp4")),
+          model: LanguageModel.make({
+            id: "video-model",
+            provider: "anthropic",
+            api: AnthropicMessages.api.with({ baseURL: "https://api.anthropic.com/v1", metadataKey: "anthropic" }),
+          }),
+          prompt: MediaPart.make(Media.base64("AAECAw==", "video/mp4")),
           cache: "none",
         }),
       )
@@ -917,7 +968,7 @@ describe("Anthropic Messages route", () => {
   it.effect("moves Meta tool result videos after consecutive results", () =>
     Effect.gen(function* () {
       const meta = ai.request({
-        model: Meta.configure({ apiKey: "test" }).messages("video-model"),
+        model: Meta.meta({ apiKey: "test" }).model("video-model", { api: "messages" }),
         messages: [
           Message.assistant([
             ToolCallPart.make({ id: "first", name: "read", input: {} }),
@@ -962,7 +1013,6 @@ describe("Anthropic Messages route", () => {
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
         continuationRequest({
-          id: "req_native_continuation_anthropic",
           model,
           features: nativeAnthropicMessagesContinuation,
         }),
@@ -1031,26 +1081,25 @@ describe("Anthropic Messages route", () => {
 
   it.effect("infers empty-signature compatibility across Kimi providers", () =>
     Effect.gen(function* () {
-      const coding = AnthropicMessages.route.with({
-        provider: "kimi-for-coding",
-        endpoint: { baseURL: "https://compatible.test/v1/" },
+      const codingApi = AnthropicMessages.api.with({
+        baseURL: "https://compatible.test/v1/",
         auth: Auth.header("x-api-key", "test"),
+        metadataKey: "anthropic",
       })
-      const moonshot = AnthropicMessages.route
-        .with({
-          provider: "moonshotai",
-          endpoint: { baseURL: "https://api.moonshot.ai/anthropic" },
+      const coding = (provider: string, id: string) => LanguageModel.make({ id, provider, api: codingApi })
+      const moonshot = LanguageModel.make({
+        id: "kimi-k2.6",
+        provider: "moonshotai",
+        api: AnthropicMessages.api.with({
+          baseURL: "https://api.moonshot.ai/anthropic",
           auth: Auth.bearer("test"),
-        })
-        .model({ id: "kimi-k2.6" })
-      const codingPrepared = yield* compileUnsignedReasoning(coding.model({ id: "k3" }))
+          metadataKey: "anthropic",
+        }),
+      })
+      const codingPrepared = yield* compileUnsignedReasoning(coding("kimi-for-coding", "k3"))
       const moonshotPrepared = yield* compileUnsignedReasoning(moonshot)
-      const qwenPrepared = yield* compileUnsignedReasoning(
-        coding.with({ provider: "opencode" }).model({ id: "qwen3.8-flash" }),
-      )
-      const minimaxPrepared = yield* compileUnsignedReasoning(
-        coding.with({ provider: "opencode-go" }).model({ id: "minimax-m3" }),
-      )
+      const qwenPrepared = yield* compileUnsignedReasoning(coding("opencode", "qwen3.8-flash"))
+      const minimaxPrepared = yield* compileUnsignedReasoning(coding("opencode-go", "minimax-m3"))
 
       for (const prepared of [codingPrepared, moonshotPrepared, qwenPrepared, minimaxPrepared]) {
         expect(prepared.body.messages).toEqual([
@@ -1065,13 +1114,16 @@ describe("Anthropic Messages route", () => {
 
   it.effect("lets an explicit signature requirement override inference", () =>
     Effect.gen(function* () {
-      const compatible = AnthropicMessages.route
-        .with({
-          provider: "kimi-for-coding",
-          endpoint: { baseURL: "https://api.kimi.com/coding/v1/" },
+      const compatible = LanguageModel.make({
+        id: "k3",
+        provider: "kimi-for-coding",
+        api: AnthropicMessages.api.with({
+          baseURL: "https://api.kimi.com/coding/v1/",
           auth: Auth.header("x-api-key", "test"),
-        })
-        .model({ id: "k3", compatibility: { requireSignature: true } })
+          metadataKey: "anthropic",
+        }),
+        compatibility: { requireSignature: true },
+      })
       const prepared = yield* compileUnsignedReasoning(compatible)
 
       expect(prepared.body.messages).toEqual([])
@@ -1108,14 +1160,21 @@ describe("Anthropic Messages route", () => {
 
   it.effect("round-trips compatible provider metadata in its own namespace", () =>
     Effect.gen(function* () {
-      const compatible = Route.make({
-        id: "custom-anthropic-messages",
+      const compatible = LanguageModel.make({
+        id: "custom-model",
         provider: "custom-anthropic",
-        protocol: AnthropicMessages.protocol,
-        endpoint: Endpoint.path("/messages", { baseURL: "https://compatible.test/v1" }),
-        auth: Auth.header("x-api-key", "test"),
-        framing: AnthropicMessages.framing,
-      }).model({ id: "custom-model" })
+        api: Api.http({
+          name: "messages",
+          kind: "language",
+          protocol: AnthropicMessages.protocol,
+          path: "/messages",
+          framing: AnthropicMessages.framing,
+        }).with({
+          baseURL: "https://compatible.test/v1",
+          auth: Auth.header("x-api-key", "test"),
+          metadataKey: "custom-anthropic",
+        }),
+      })
       const result = [
         {
           type: "web_search_result",
@@ -1123,7 +1182,7 @@ describe("Anthropic Messages route", () => {
           citations: [{ type: "web_search_result_location", cited_text: "Example" }],
         },
       ]
-      const response = yield* LLMClient.generate(ai.request({ model: compatible, prompt: "Search." })).pipe(
+      const response = yield* generateResponse(ai.request({ model: compatible, prompt: "Search." })).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -1201,14 +1260,21 @@ describe("Anthropic Messages route", () => {
 
   it.effect("preserves a reasoning signature when message_stop closes the block", () =>
     Effect.gen(function* () {
-      const compatible = Route.make({
-        id: "custom-anthropic-messages",
+      const compatible = LanguageModel.make({
+        id: "custom-model",
         provider: "custom-anthropic",
-        protocol: AnthropicMessages.protocol,
-        endpoint: Endpoint.path("/messages", { baseURL: "https://compatible.test/v1" }),
-        auth: Auth.header("x-api-key", "test"),
-        framing: AnthropicMessages.framing,
-      }).model({ id: "custom-model" })
+        api: Api.http({
+          name: "messages",
+          kind: "language",
+          protocol: AnthropicMessages.protocol,
+          path: "/messages",
+          framing: AnthropicMessages.framing,
+        }).with({
+          baseURL: "https://compatible.test/v1",
+          auth: Auth.header("x-api-key", "test"),
+          metadataKey: "custom-anthropic",
+        }),
+      })
       const body = sseEvents(
         { type: "message_start", message: { usage: { input_tokens: 5 } } },
         {
@@ -1221,7 +1287,7 @@ describe("Anthropic Messages route", () => {
         { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 2 } },
         { type: "message_stop" },
       )
-      const response = yield* LLMClient.generate(ai.request({ model: compatible, prompt: "Think." })).pipe(
+      const response = yield* generateResponse(ai.request({ model: compatible, prompt: "Think." })).pipe(
         Effect.provide(fixedResponse(body)),
       )
 
@@ -1266,7 +1332,7 @@ describe("Anthropic Messages route", () => {
         },
         { type: "message_stop" },
       )
-      const response = yield* LLMClient.generate(request).pipe(Effect.provide(fixedResponse(body)))
+      const response = yield* generateResponse(request).pipe(Effect.provide(fixedResponse(body)))
 
       expect(response.text).toBe("Hello!")
       expect(response.reasoning).toBe("thinking")
@@ -1288,7 +1354,8 @@ describe("Anthropic Messages route", () => {
       ])
       expect(response.events.at(-1)).toMatchObject({
         type: "finish",
-        reason: { normalized: "stop", raw: "end_turn" },
+        reason: "stop",
+        raw: "end_turn",
         providerMetadata: { anthropic: { stopSequence: "\n\nHuman:" } },
       })
     }),
@@ -1296,7 +1363,7 @@ describe("Anthropic Messages route", () => {
 
   it.effect("reports the cost the endpoint billed", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* ai.generate(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -1316,9 +1383,32 @@ describe("Anthropic Messages route", () => {
     }),
   )
 
+  it.effect("converts the GitHub Copilot billing on the message delta to USD", () =>
+    Effect.gen(function* () {
+      const response = yield* ai.generate(request).pipe(
+        Effect.provide(
+          fixedResponse(
+            sseEvents(
+              { type: "message_start", message: { usage: { input_tokens: 5 } } },
+              {
+                type: "message_delta",
+                delta: { stop_reason: "end_turn" },
+                usage: { output_tokens: 2 },
+                copilot_usage: { total_nano_aiu: 4_473_525_000 },
+              },
+              { type: "message_stop" },
+            ),
+          ),
+        ),
+      )
+
+      expect(response.usage).toMatchObject({ inputTokens: 5, outputTokens: 2, cost: 0.04473525 })
+    }),
+  )
+
   it.effect("preserves terminal state across usage-only message deltas", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -1336,15 +1426,11 @@ describe("Anthropic Messages route", () => {
       )
 
       expect(response.usage).toMatchObject({ inputTokens: 5, outputTokens: 10, totalTokens: 15 })
-      expect(response.finishReason).toEqual({ normalized: "stop", raw: "end_turn" })
-      expect(response.events.find((event) => event.type === "step-finish")).toMatchObject({
-        reason: { normalized: "stop", raw: "end_turn" },
-        usage: { inputTokens: 5, outputTokens: 10, totalTokens: 15 },
-        providerMetadata: { anthropic: { stopSequence: "X" } },
-      })
+      expect(response.finish).toEqual({ reason: "stop", raw: "end_turn" })
       expect(response.events.at(-1)).toMatchObject({
         type: "finish",
-        reason: { normalized: "stop", raw: "end_turn" },
+        reason: "stop",
+        raw: "end_turn",
         usage: { inputTokens: 5, outputTokens: 10, totalTokens: 15 },
         providerMetadata: { anthropic: { stopSequence: "X" } },
       })
@@ -1353,20 +1439,22 @@ describe("Anthropic Messages route", () => {
 
   it.effect("requires message_stop before completing a streamed message", () =>
     Effect.gen(function* () {
-      const error = yield* LLMClient.generate(request).pipe(
-        Effect.provide(
-          fixedResponse(
-            sseEvents(
-              { type: "message_start", message: { usage: { input_tokens: 5 } } },
-              { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-              { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Hello" } },
-              { type: "content_block_stop", index: 0 },
-              { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } },
+      const error = yield* ai
+        .generate(request)
+        .pipe(
+          Effect.provide(
+            fixedResponse(
+              sseEvents(
+                { type: "message_start", message: { usage: { input_tokens: 5 } } },
+                { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+                { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Hello" } },
+                { type: "content_block_stop", index: 0 },
+                { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } },
+              ),
             ),
           ),
-        ),
-        Effect.flip,
-      )
+          Effect.flip,
+        )
 
       expect(error).toMatchObject({
         reason: { _tag: "InvalidProviderOutput", classification: "incomplete-stream" },
@@ -1377,7 +1465,7 @@ describe("Anthropic Messages route", () => {
 
   it.effect("ignores unknown named SSE events", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseRaw(
@@ -1410,13 +1498,13 @@ describe("Anthropic Messages route", () => {
       )
 
       expect(response.message.content).toEqual([{ type: "text", text: "Hello" }])
-      expect(response.finishReason).toEqual({ normalized: "stop", raw: "end_turn" })
+      expect(response.finish).toEqual({ reason: "stop", raw: "end_turn" })
     }),
   )
 
   it.effect("ignores unknown content block and delta variants", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -1440,49 +1528,53 @@ describe("Anthropic Messages route", () => {
       )
 
       expect(response.message.content).toEqual([{ type: "text", text: "Hello" }])
-      expect(response.finishReason).toEqual({ normalized: "stop", raw: "end_turn" })
+      expect(response.finish).toEqual({ reason: "stop", raw: "end_turn" })
     }),
   )
 
   it.effect("rejects malformed recognized content block variants", () =>
     Effect.gen(function* () {
-      const error = yield* LLMClient.generate(request).pipe(
-        Effect.provide(
-          fixedResponse(
-            sseEvents(
-              { type: "message_start", message: { usage: { input_tokens: 5 } } },
-              { type: "content_block_start", index: 0, content_block: { type: "text", text: 42 } },
+      const error = yield* ai
+        .generate(request)
+        .pipe(
+          Effect.provide(
+            fixedResponse(
+              sseEvents(
+                { type: "message_start", message: { usage: { input_tokens: 5 } } },
+                { type: "content_block_start", index: 0, content_block: { type: "text", text: 42 } },
+              ),
             ),
           ),
-        ),
-        Effect.flip,
-      )
+          Effect.flip,
+        )
 
       expect(error).toMatchObject({
         reason: { _tag: "InvalidProviderOutput" },
-        message: "Invalid anthropic/anthropic-messages stream event",
+        message: "Invalid anthropic/messages stream event",
       })
     }),
   )
 
   it.effect("rejects malformed recognized content delta variants", () =>
     Effect.gen(function* () {
-      const error = yield* LLMClient.generate(request).pipe(
-        Effect.provide(
-          fixedResponse(
-            sseEvents(
-              { type: "message_start", message: { usage: { input_tokens: 5 } } },
-              { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-              { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: 42 } },
+      const error = yield* ai
+        .generate(request)
+        .pipe(
+          Effect.provide(
+            fixedResponse(
+              sseEvents(
+                { type: "message_start", message: { usage: { input_tokens: 5 } } },
+                { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+                { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: 42 } },
+              ),
             ),
           ),
-        ),
-        Effect.flip,
-      )
+          Effect.flip,
+        )
 
       expect(error).toMatchObject({
         reason: { _tag: "InvalidProviderOutput" },
-        message: "Invalid anthropic/anthropic-messages stream event",
+        message: "Invalid anthropic/messages stream event",
       })
     }),
   )
@@ -1502,14 +1594,11 @@ describe("Anthropic Messages route", () => {
 
       yield* Effect.forEach(events, (event) =>
         Effect.gen(function* () {
-          const error = yield* LLMClient.generate(request).pipe(
-            Effect.provide(fixedResponse(sseEvents(event))),
-            Effect.flip,
-          )
+          const error = yield* ai.generate(request).pipe(Effect.provide(fixedResponse(sseEvents(event))), Effect.flip)
 
           expect(error).toMatchObject({
             reason: { _tag: "InvalidProviderOutput" },
-            message: "Invalid anthropic/anthropic-messages stream event",
+            message: "Invalid anthropic/messages stream event",
           })
         }),
       )
@@ -1518,21 +1607,20 @@ describe("Anthropic Messages route", () => {
 
   it.effect("rejects malformed recognized SSE events", () =>
     Effect.gen(function* () {
-      const error = yield* LLMClient.generate(request).pipe(
-        Effect.provide(fixedResponse(sseRaw(sseNamedEvent("message_start", "[DONE]")))),
-        Effect.flip,
-      )
+      const error = yield* ai
+        .generate(request)
+        .pipe(Effect.provide(fixedResponse(sseRaw(sseNamedEvent("message_start", "[DONE]")))), Effect.flip)
 
       expect(error).toMatchObject({
         reason: { _tag: "InvalidProviderOutput" },
-        message: "Invalid anthropic/anthropic-messages stream event",
+        message: "Invalid anthropic/messages stream event",
       })
     }),
   )
 
   it.effect("maps nullable input tokens and preserves unknown Anthropic usage fields", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* ai.generate(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -1593,7 +1681,7 @@ describe("Anthropic Messages route", () => {
 
   it.effect("round-trips omitted thinking carried only by a signature delta", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -1625,7 +1713,7 @@ describe("Anthropic Messages route", () => {
 
   it.effect("retains a thinking signature supplied in content_block_start", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -1654,7 +1742,7 @@ describe("Anthropic Messages route", () => {
 
   it.effect("retains complete tool input from content_block_start", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -1678,7 +1766,7 @@ describe("Anthropic Messages route", () => {
 
   it.effect("retains empty text blocks", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -1708,7 +1796,7 @@ describe("Anthropic Messages route", () => {
         { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 2 } },
         { type: "message_stop" },
       )
-      const response = yield* LLMClient.generate(request).pipe(Effect.provide(fixedResponse(body)))
+      const response = yield* generateResponse(request).pipe(Effect.provide(fixedResponse(body)))
 
       expect(response.events.find((event) => event.type === "reasoning-start")).toMatchObject({
         providerMetadata: { anthropic: { redactedData: "opaque_1" } },
@@ -1725,7 +1813,7 @@ describe("Anthropic Messages route", () => {
       // Anthropic types `redacted_thinking.data` as an opaque string. Its
       // contents are provider-owned and must be replayed without inspection.
       const redactedData = "cmVkYWN0ZWQtdGhpbmtpbmc="
-      const response = yield* LLMClient.generate({
+      const response = yield* generateResponse({
         ...request,
         tools: [ToolDefinition.make({ name: "lookup", description: "Lookup data", inputSchema: { type: "object" } })],
       }).pipe(
@@ -1796,7 +1884,7 @@ describe("Anthropic Messages route", () => {
 
   it.effect("maps context-window truncation to length", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* ai.generate(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -1812,37 +1900,43 @@ describe("Anthropic Messages route", () => {
         ),
       )
 
-      expect(response.finishReason).toEqual({ normalized: "length", raw: "model_context_window_exceeded" })
+      expect(response.finish).toEqual({ reason: "length", raw: "model_context_window_exceeded" })
     }),
   )
 
   it.effect("preserves pause_turn while normalizing it to stop", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
-        Effect.provide(
-          fixedResponse(
-            sseEvents(
-              { type: "message_start", message: { usage: { input_tokens: 5 } } },
-              { type: "message_delta", delta: { stop_reason: "pause_turn" }, usage: { output_tokens: 1 } },
-              { type: "message_stop" },
-            ),
-          ),
-        ),
-      )
-
-      expect(response.finishReason).toEqual({ normalized: "stop", raw: "pause_turn" })
-    }),
-  )
-
-  it.effect("carries a refusal's category and explanation on the content-filter finish", () =>
-    Effect.gen(function* () {
-      const refusal = (stop_details: unknown) =>
-        LLMClient.generate(request).pipe(
+      const response = yield* ai
+        .generate(request)
+        .pipe(
           Effect.provide(
             fixedResponse(
               sseEvents(
                 { type: "message_start", message: { usage: { input_tokens: 5 } } },
-                { type: "message_delta", delta: { stop_reason: "refusal", stop_details }, usage: { output_tokens: 0 } },
+                { type: "message_delta", delta: { stop_reason: "pause_turn" }, usage: { output_tokens: 1 } },
+                { type: "message_stop" },
+              ),
+            ),
+          ),
+        )
+
+      expect(response.finish).toEqual({ reason: "stop", raw: "pause_turn" })
+    }),
+  )
+
+  it.effect("carries a refusal's explanation and category as the content-filter finish detail", () =>
+    Effect.gen(function* () {
+      const refusal = (stop_details: unknown) =>
+        ai.generate(request).pipe(
+          Effect.provide(
+            fixedResponse(
+              sseEvents(
+                { type: "message_start", message: { usage: { input_tokens: 5 } } },
+                {
+                  type: "message_delta",
+                  delta: { stop_reason: "refusal", stop_details },
+                  usage: { output_tokens: 0 },
+                },
                 { type: "message_stop" },
               ),
             ),
@@ -1854,15 +1948,19 @@ describe("Anthropic Messages route", () => {
           type: "refusal",
           category: "cyber",
           explanation: "This request was declined because it could enable cyber harm.",
-        })).finishReason,
+        })).finish,
       ).toEqual({
-        normalized: "content-filter",
+        reason: "content-filter",
         raw: "refusal",
-        category: "cyber",
-        explanation: "This request was declined because it could enable cyber harm.",
+        detail: "This request was declined because it could enable cyber harm. (cyber)",
       })
-      expect((yield* refusal({ type: "refusal", category: null, explanation: null })).finishReason).toEqual({
-        normalized: "content-filter",
+      expect((yield* refusal({ type: "refusal", category: "cyber", explanation: null })).finish).toEqual({
+        reason: "content-filter",
+        raw: "refusal",
+        detail: "cyber",
+      })
+      expect((yield* refusal({ type: "refusal", category: null, explanation: null })).finish).toEqual({
+        reason: "content-filter",
         raw: "refusal",
       })
     }),
@@ -1879,7 +1977,7 @@ describe("Anthropic Messages route", () => {
         { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 1 } },
         { type: "message_stop" },
       )
-      const response = yield* LLMClient.generate({
+      const response = yield* generateResponse({
         ...request,
         tools: [ToolDefinition.make({ name: "lookup", description: "Lookup data", inputSchema: { type: "object" } })],
       }).pipe(Effect.provide(fixedResponse(body)))
@@ -1904,7 +2002,6 @@ describe("Anthropic Messages route", () => {
         },
       ])
       expect(response.events).toEqual([
-        { type: "step-start", index: 0 },
         { type: "tool-input-start", id: "call_1", name: "lookup" },
         { type: "tool-input-delta", id: "call_1", name: "lookup", text: '{"query"', input: {} },
         {
@@ -1924,15 +2021,9 @@ describe("Anthropic Messages route", () => {
           providerMetadata: undefined,
         },
         {
-          type: "step-finish",
-          index: 0,
-          reason: { normalized: "tool-calls", raw: "tool_use" },
-          usage,
-          providerMetadata: undefined,
-        },
-        {
           type: "finish",
-          reason: { normalized: "tool-calls", raw: "tool_use" },
+          reason: "tool-calls",
+          raw: "tool_use",
           providerMetadata: undefined,
           usage,
         },
@@ -1942,7 +2033,7 @@ describe("Anthropic Messages route", () => {
 
   it.effect("ignores tool input deltas without a matching tool start", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -1964,13 +2055,13 @@ describe("Anthropic Messages route", () => {
 
       expect(response.text).toBe("Hello")
       expect(response.toolCalls).toEqual([])
-      expect(response.finishReason).toEqual({ normalized: "stop", raw: "end_turn" })
+      expect(response.finish).toEqual({ reason: "stop", raw: "end_turn" })
     }),
   )
 
   it.effect("settles pending tool calls at message_stop", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -1993,13 +2084,13 @@ describe("Anthropic Messages route", () => {
       )
 
       expect(response.toolCalls).toMatchObject([{ id: "call_1", name: "lookup", input: { query: "weather" } }])
-      expect(response.finishReason).toEqual({ normalized: "tool-calls", raw: "tool_use" })
+      expect(response.finish).toEqual({ reason: "tool-calls", raw: "tool_use" })
     }),
   )
 
   it.effect("assembles and persists multiple tool calls from one Anthropic response", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -2041,7 +2132,7 @@ describe("Anthropic Messages route", () => {
         { type: "tool-call", id: "call_paris", name: "weather", input: { city: "Paris" } },
         { type: "tool-call", id: "call_london", name: "weather", input: { city: "London" } },
       ])
-      expect(response.finishReason).toEqual({ normalized: "tool-calls", raw: "tool_use" })
+      expect(response.finish).toEqual({ reason: "tool-calls", raw: "tool_use" })
     }),
   )
 
@@ -2062,7 +2153,7 @@ describe("Anthropic Messages route", () => {
         { type: "content_block_stop", index: 0 },
       )
 
-      const error = yield* LLMClient.generate(request).pipe(Effect.provide(fixedResponse(body)), Effect.flip)
+      const error = yield* ai.generate(request).pipe(Effect.provide(fixedResponse(body)), Effect.flip)
 
       expect(error).toBeInstanceOf(AIError)
       expect(error.message).toContain("Invalid JSON input for anthropic-messages tool call web_search")
@@ -2071,12 +2162,14 @@ describe("Anthropic Messages route", () => {
 
   it.effect("fails with a typed provider error for stream error frames", () =>
     Effect.gen(function* () {
-      const error = yield* LLMClient.generate(request).pipe(
-        Effect.provide(
-          fixedResponse(sseEvents({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } })),
-        ),
-        Effect.flip,
-      )
+      const error = yield* ai
+        .generate(request)
+        .pipe(
+          Effect.provide(
+            fixedResponse(sseEvents({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } })),
+          ),
+          Effect.flip,
+        )
 
       expect(error).toMatchObject({ reason: { _tag: "ProviderInternal" }, message: "overloaded_error: Overloaded" })
     }),
@@ -2084,7 +2177,7 @@ describe("Anthropic Messages route", () => {
 
   it.effect("ignores untyped stream frames but reads untyped error envelopes as errors", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -2102,17 +2195,19 @@ describe("Anthropic Messages route", () => {
       )
       expect(response.text).toBe("OK")
 
-      const error = yield* LLMClient.generate(request).pipe(
-        Effect.provide(fixedResponse(sseEvents({ error: { type: "overloaded_error", message: "Overloaded" } }))),
-        Effect.flip,
-      )
+      const error = yield* ai
+        .generate(request)
+        .pipe(
+          Effect.provide(fixedResponse(sseEvents({ error: { type: "overloaded_error", message: "Overloaded" } }))),
+          Effect.flip,
+        )
       expect(error).toMatchObject({ reason: { _tag: "ProviderInternal" }, message: "overloaded_error: Overloaded" })
     }),
   )
 
   it.effect("classifies prompt-too-long provider errors", () =>
     Effect.gen(function* () {
-      const error = yield* LLMClient.generate(request).pipe(
+      const error = yield* ai.generate(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents({
@@ -2133,10 +2228,12 @@ describe("Anthropic Messages route", () => {
 
   it.effect("falls back to error type when no message is present", () =>
     Effect.gen(function* () {
-      const error = yield* LLMClient.generate(request).pipe(
-        Effect.provide(fixedResponse(sseEvents({ type: "error", error: { type: "overloaded_error", message: "" } }))),
-        Effect.flip,
-      )
+      const error = yield* ai
+        .generate(request)
+        .pipe(
+          Effect.provide(fixedResponse(sseEvents({ type: "error", error: { type: "overloaded_error", message: "" } }))),
+          Effect.flip,
+        )
 
       expect(error).toMatchObject({ reason: { _tag: "ProviderInternal" }, message: "overloaded_error" })
     }),
@@ -2144,10 +2241,9 @@ describe("Anthropic Messages route", () => {
 
   it.effect("falls back to a stable default when error payload is absent", () =>
     Effect.gen(function* () {
-      const error = yield* LLMClient.generate(request).pipe(
-        Effect.provide(fixedResponse(sseEvents({ type: "error" }))),
-        Effect.flip,
-      )
+      const error = yield* ai
+        .generate(request)
+        .pipe(Effect.provide(fixedResponse(sseEvents({ type: "error" }))), Effect.flip)
 
       expect(error).toMatchObject({ reason: { _tag: "UnknownProvider" }, message: "Anthropic Messages stream error" })
     }),
@@ -2155,7 +2251,7 @@ describe("Anthropic Messages route", () => {
 
   it.effect("fails HTTP provider errors before stream parsing", () =>
     Effect.gen(function* () {
-      const error = yield* LLMClient.generate(request).pipe(
+      const error = yield* ai.generate(request).pipe(
         Effect.provide(
           fixedResponse('{"type":"error","error":{"type":"invalid_request_error","message":"Bad request"}}', {
             status: 400,
@@ -2201,7 +2297,7 @@ describe("Anthropic Messages route", () => {
         { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 8 } },
         { type: "message_stop" },
       )
-      const response = yield* LLMClient.generate({
+      const response = yield* generateResponse({
         ...request,
         tools: [
           ToolDefinition.make({ name: "web_search", description: "Web search", inputSchema: { type: "object" } }),
@@ -2235,7 +2331,8 @@ describe("Anthropic Messages route", () => {
       expect(response.text).toBe("Found it.")
       expect(response.events.at(-1)).toMatchObject({
         type: "finish",
-        reason: { normalized: "stop", raw: "end_turn" },
+        reason: "stop",
+        raw: "end_turn",
       })
     }),
   )
@@ -2264,7 +2361,7 @@ describe("Anthropic Messages route", () => {
         { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } },
         { type: "message_stop" },
       )
-      const response = yield* LLMClient.generate({
+      const response = yield* generateResponse({
         ...request,
         tools: [
           ToolDefinition.make({ name: "web_search", description: "Web search", inputSchema: { type: "object" } }),
@@ -2286,7 +2383,6 @@ describe("Anthropic Messages route", () => {
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
         ai.request({
-          id: "req_round_trip",
           model,
           messages: [
             Message.user("Search for something."),
@@ -2337,7 +2433,6 @@ describe("Anthropic Messages route", () => {
     Effect.gen(function* () {
       const error = yield* compileRequest(
         ai.request({
-          id: "req_unknown_server_tool",
           model,
           messages: [
             Message.assistant([
@@ -2359,9 +2454,8 @@ describe("Anthropic Messages route", () => {
 
   it.effect("continues a conversation with user media content", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(
+      const response = yield* generateResponse(
         ai.request({
-          id: "req_media",
           model,
           messages: [
             Message.user([

@@ -58,7 +58,8 @@ const api = {
   getWindowBootstrap: () => ({ packaged: false }),
   getWindowFullscreen: async () => false,
   onWindowFullscreenChanged: () => {},
-  onStoreChanged: () => {},
+  onStoreChanged: () => () => {},
+  getStorageSnapshot: async () => ({}),
 }
 Object.assign(window, { electron: { enterprise: api.enterprise } })
 mock.module("../src/renderer/api", () => ({ api }))
