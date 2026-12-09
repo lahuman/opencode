@@ -20,6 +20,7 @@ import { ProviderModelIcon } from "@/providers/models/provider-group"
 import { SettingsList } from "@/settings/list"
 import { activeProviderAccount, providerAccounts, type ProviderAccount } from "./accounts"
 import { AccountNameInput } from "./account-name"
+import { SettingsGoUsage } from "./go-usage"
 import { useProviderAccountActions } from "./account-actions"
 import {
   availableProviders,
@@ -53,6 +54,7 @@ export const SettingsProviders: Component<{
   headerAction?: JSX.Element
 }> = (props) => {
   const platform = usePlatform()
+
   if (platform.enterprise) return <SettingsCompanyProvider />
   const dialog = useDialog()
   const language = useLanguage()
@@ -507,6 +509,9 @@ export const SettingsProviders: Component<{
                         <Badge>{type(item)}</Badge>
                       </div>
                     </div>
+                    <Show when={item.id === "opencode-go"}>
+                      <SettingsGoUsage directory={props.directory} />
+                    </Show>
                     <Show
                       when={!workspaceOwned(item)}
                       fallback={

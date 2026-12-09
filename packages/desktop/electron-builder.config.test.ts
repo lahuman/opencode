@@ -56,11 +56,12 @@ test.each(channels)("channel identity for $channel", ({ channel, appId, feed }) 
   const config = load(channel)
   expect(config.appId).toBe(appId)
   expect(config.productName).toBe(channel === "prod" ? "CHAI" : `CHAI ${channel === "dev" ? "Dev" : "Beta"}`)
-  // Every published channel updates from its own feed on the update service.
+  // Every published channel updates from its own feed on the update service, one byte range per request.
   expect(config.publish).toEqual({
     provider: "generic",
     url: `https://opencode.ai/update/api/${feed}/desktop/opencode/`,
     channel: "latest",
+    useMultipleRangeRequest: false,
   })
   expect(config.extraMetadata?.desktopName).toBe(`${appId}.desktop`)
   // The executable must never end in `.desktop`: libappimage resolves the
@@ -329,6 +330,7 @@ test("loads a portable unsigned enterprise ZIP configuration", () => {
 
 test("does not consume inherited signing values in the enterprise builder config", () => {
   const markers = ["csc-link-secret-marker", "csc-password-secret-marker", "win-csc-secret-marker"]
+
   const result = evaluateConfig({
     ...enterprise,
     CSC_LINK: markers[0],
@@ -365,8 +367,10 @@ function evaluateConfig(env: Record<string, string | undefined> = {}) {
     stdout: "pipe",
     stderr: "pipe",
   })
+
   const stdout = new TextDecoder().decode(result.stdout).trim()
   const summary = stdout.split(/\r?\n/).find((line) => line.startsWith("OPENCODE_TEST_RESULT:"))
+
   return {
     exitCode: result.exitCode,
     stdout,

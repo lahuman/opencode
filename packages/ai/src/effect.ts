@@ -21,22 +21,19 @@ export const ai = {
   decision: Decision,
   embedding: Embedding,
   video: Video,
-  /** Experimental: may change without compatibility guarantees. */
-  experimental: {
-    speech: Speech,
-    transcription: Transcription,
-  },
+  speech: Speech,
+  transcription: Transcription,
 } as const
 
 export { AI } from "./ai.js"
 export { Api } from "./effect-api.js"
 export { Provider } from "./provider.js"
 export type { AIService } from "./ai.js"
-export { Generation } from "./generation.js"
 export type { AwaitOptions as GenerationAwaitOptions, Poll } from "./generation.js"
 export { ToolFailure, tool } from "./tool.js"
 export type { ToolExecute } from "./tool.js"
 export { ToolRuntime } from "./tool-runtime.js"
 export type { ToolSettlement } from "./tool-runtime.js"
 export type { HttpHandler, HttpMiddleware } from "./route/executor-service.js"
+export type { StreamOptions } from "./route/client.js"
 export * from "./public.js"

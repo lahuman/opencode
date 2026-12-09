@@ -11,7 +11,7 @@ import { ServerConnection } from "./registry"
 import { createRefCountMap } from "@/runtime/server/refcount"
 import { createRequestQueue } from "@/runtime/server/request-queue"
 import { ServerScope } from "@/runtime/server/scope"
-import { useServer } from "./current"
+import { useServer } from "./current-context"
 import { createEndpointSyncState, transitionEndpointSync, type EndpointSyncEvent } from "./server-sync/endpoint-machine"
 
 type OpenCodeEventMap = { [Type in OpenCodeEvent["type"]]: Extract<OpenCodeEvent, { type: Type }> }
@@ -85,11 +85,13 @@ const unready = { url: "http://127.0.0.1:0" }
 
 function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerScope): ServerSDKBase {
   const platform = usePlatform()
+
   const transport = createServerTransport({
     http: ServerConnection.http(server) ?? unready,
     fetch: platform.fetch,
     resolve: platform.enterprise && server.type === "sidecar" ? resolveEndpoint(server) : undefined,
   })
+
   const media = createMediaCache(() => transport.api)
   const toolFiles = createToolFileCache(() => transport.api, media)
   const serverKey = ServerConnection.key(server)
@@ -247,11 +249,13 @@ export function createServerTransport(input: {
 }): ServerTransport {
   const base = input.fetch ?? globalThis.fetch
   const resolve = input.resolve
+
   const queue = createRequestQueue({
     fetch: resolve
       ? Object.assign(
           async (resource: RequestInfo | URL, init?: RequestInit) => {
             const request = new Request(resource, init)
+
             const send = async () => {
               request.signal.throwIfAborted()
               // Catalog changes replace the private server; queued requests resolve its current endpoint.
@@ -264,9 +268,11 @@ export function createServerTransport(input: {
               // uploads over the sidecar's HTTP/1.1 connection, so restore the buffered body.
               const body = request.body ? await request.clone().arrayBuffer() : undefined
               const rewritten = new Request(url, request)
+
               return base(body === undefined ? rewritten : new Request(rewritten, { body }))
             }
-            return send().catch((error: unknown) => {
+
+            return send().catch((error) => {
               // Reads may retry after a disconnect; writes might already have been accepted.
               if (!request.signal.aborted && error instanceof TypeError && ["GET", "HEAD"].includes(request.method))
                 return send()

@@ -27,7 +27,6 @@ import {
   type Selection,
   type SelectionEdit,
 } from "./selection-machine"
-import { cycleModelSpeed } from "./speed"
 import {
   cycleModelVariant,
   durableVariantSelection,
@@ -348,6 +347,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     const agentsVisible = createMemo(
       () => settings.visibility.customAgents() || hasCustomAgent(list()) || hasPlanMode(list()),
     )
+
     const connected = createMemo(() => new Set(providers.connected().map((item) => item.id)))
 
     // The location object is rebuilt whenever its info loads, so key on the folder: reopening the same workspace
@@ -582,56 +582,14 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       ),
     )
 
-    const currentKey = () => {
-      const item = current()
-
-      return item && { providerID: item.provider.id, modelID: item.id }
-    }
-
     const model = {
       ready: Object.assign(() => models.ready() && configuredModel.ready(), { promise: models.ready.promise }),
       key,
       preview,
       current,
-      /** The current model at its standard speed: the entry that stands for it in a list of models. */
-      standard() {
-        const item = currentKey()
-
-        return item && models.find(models.standard(item))
-      },
       recent,
       favorite: { list: favorite, toggle: models.favorite.toggle },
-      list: models.listed,
-      speed: {
-        /** The current model's other speeds, slowest first. */
-        list() {
-          const item = currentKey()
-
-          return item ? models.speed.list(item) : []
-        },
-        /** The speed in use; none is the model's standard speed. */
-        current() {
-          const item = currentKey()
-
-          return item && models.speed.of(item)
-        },
-        set(value: string | undefined) {
-          batch(() => {
-            const item = currentKey()
-            const target = item && models.speed.model(item, value)
-
-            if (!target) return
-            models.speed.remember(target, value)
-            model.set(target)
-          })
-        },
-        cycle() {
-          const items = model.speed.list()
-
-          if (items.length === 0) return
-          model.speed.set(cycleModelSpeed(model.speed.current(), items))
-        },
-      },
+      list: models.list,
       trackSessionCommit(sessionID: string, selection: { agent: string; model: ModelKey; variant?: string }) {
         const target = workspace()
 
@@ -655,7 +613,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       },
       cycle(direction: 1 | -1) {
         const items = recent()
-        const item = model.standard()
+        const item = current()
 
         if (!item) return
 
@@ -671,19 +629,11 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         if (!entry) return
         model.set({ providerID: entry.provider.id, modelID: entry.id })
       },
-      set(picked: ModelKey | undefined, options?: { recent?: boolean }) {
+      set(item: ModelKey | undefined, options?: { recent?: boolean }) {
         batch(() => {
-          if (picked && !validModel(picked)) return
-          // A model runs at the speed last used with it.
-          const item = picked && models.speed.remembered(picked)
-          const previous = currentKey()
-
-          // Another speed of the same model keeps its variant.
-          const same =
-            item &&
-            previous &&
-            models.standard(previous).modelID === models.standard(item).modelID &&
-            previous.providerID === item.providerID
+          if (item && !validModel(item)) return
+          const previous = current()
+          const same = item && previous?.provider.id === item.providerID && previous.id === item.modelID
 
           if (!item) {
             edit({ type: "model", agent: agent.current()?.name, choice: undefined })
@@ -804,6 +754,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     createEffect(() => {
       if (!platform.enterprise) return
       const session = durable()
+
       const recovery = resolveModelRecovery({
         ready: providers.ready() && configuredModel.ready() && ready() && list().length > 0,
         previous:
@@ -812,6 +763,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         candidates: [agent.current()?.model, configuredModel(), recentModel(), defaultModel()],
         valid: validModel,
       })
+
       if (!recovery) return
       model.set({ providerID: recovery.next.providerID, modelID: recovery.next.modelID })
       showToast({
@@ -827,7 +779,5 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
   },
 })
 
-type OptionalSelection = "trackSessionCommit" | "preview" | "standard" | "speed"
-
-export type ModelSelection = Omit<ReturnType<typeof useLocal>["model"], OptionalSelection> &
-  Partial<Pick<ReturnType<typeof useLocal>["model"], OptionalSelection>>
+export type ModelSelection = Omit<ReturnType<typeof useLocal>["model"], "trackSessionCommit" | "preview"> &
+  Partial<Pick<ReturnType<typeof useLocal>["model"], "trackSessionCommit" | "preview">>

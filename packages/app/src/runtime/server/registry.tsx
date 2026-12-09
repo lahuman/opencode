@@ -48,11 +48,22 @@ export function createServerProjects(input: {
 }) {
   const used = () => input.store.usedProjectIDs[input.scope()] ?? []
 
+  const closed = () => input.store.closedProjectIDs[input.scope()] ?? []
+
   const use = (projectIDs: string[]) => {
     const current = used()
     const next = [...new Set([...current, ...projectIDs])]
 
-    if (next.length !== current.length) input.setStore("usedProjectIDs", input.scope(), next)
+    batch(() => {
+      if (next.length !== current.length) input.setStore("usedProjectIDs", input.scope(), next)
+
+      if (closed().some((id) => projectIDs.includes(id)))
+        input.setStore(
+          "closedProjectIDs",
+          input.scope(),
+          closed().filter((id) => !projectIDs.includes(id)),
+        )
+    })
   }
 
   return {
@@ -67,12 +78,16 @@ export function createServerProjects(input: {
     },
     used,
     use,
+    closed,
     hide(projectIDs: string[]) {
-      input.setStore(
-        "usedProjectIDs",
-        input.scope(),
-        used().filter((id) => !projectIDs.includes(id)),
-      )
+      batch(() => {
+        input.setStore(
+          "usedProjectIDs",
+          input.scope(),
+          used().filter((id) => !projectIDs.includes(id)),
+        )
+        input.setStore("closedProjectIDs", input.scope(), [...new Set([...closed(), ...projectIDs])])
+      })
     },
     /** Directories an older build listed for this server, until `migrate` consumes them. */
     legacy() {
@@ -97,6 +112,7 @@ export function resolveServerList(input: {
   enterprise?: boolean
 }): Array<ServerConnection.Any> {
   if (input.enterprise) return (input.props ?? []).filter(ServerConnection.builtin).slice(0, 1)
+
   const deduped = new Map<ServerConnection.Key, ServerConnection.Any>(
     input.props?.map((v) => [ServerConnection.key(v), v]) ?? [],
   )
@@ -225,9 +241,11 @@ export const { use: useServers, provider: ServersProvider } = createSimpleContex
   init: (props: { canonicalLocalServer?: ServerConnection.Key; servers?: Array<ServerConnection.Any> }) => {
     const platform = usePlatform()
     const language = useLanguage()
+
     const requireRemoteServers = () => {
       if (platform.enterprise) throw new Error(language.t("enterprise.servers.disabled"))
     }
+
     const [store, setStore, _, hydrated] = persisted(
       {
         ...Persist.global("server"),
@@ -235,7 +253,7 @@ export const { use: useServers, provider: ServersProvider } = createSimpleContex
         previousKey: "server.v3",
       },
       ServerState,
-      { list: [], hidden: {}, lastProjectID: {}, usedProjectIDs: {}, hostnames: {}, projects: {} },
+      { list: [], hidden: {}, lastProjectID: {}, usedProjectIDs: {}, closedProjectIDs: {}, hostnames: {}, projects: {} },
     )
 
     const allServers = createMemo((): Array<ServerConnection.Any> => {
@@ -290,6 +308,7 @@ export const { use: useServers, provider: ServersProvider } = createSimpleContex
     function setHidden(key: ServerConnection.Key, hidden: boolean) {
       requireRemoteServers()
       // Home always lists at least one server, so hiding the only shown one does nothing.
+
       if (hidden && visibleServers().every((conn) => ServerConnection.key(conn) === key)) return
 
       setStore("hidden", key, hidden)
@@ -297,6 +316,7 @@ export const { use: useServers, provider: ServersProvider } = createSimpleContex
 
     function canRemove(key: ServerConnection.Key) {
       if (platform.enterprise) return false
+
       return canRemoveServer({ key, provided: props.servers, stored: store.list })
     }
 
@@ -345,6 +365,7 @@ export const { use: useServers, provider: ServersProvider } = createSimpleContex
       hydrated,
       isHidden(key: ServerConnection.Key) {
         if (platform.enterprise) return false
+
         return !!store.hidden[key] && !visibleServers().some((conn) => ServerConnection.key(conn) === key)
       },
       setHidden,

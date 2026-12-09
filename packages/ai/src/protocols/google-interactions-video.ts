@@ -3,10 +3,10 @@ import type { HttpClientResponse } from "effect/http"
 import { Api } from "../api.js"
 import { Media } from "../media.js"
 import { MediaProtocol } from "../route/media-protocol.js"
-import { mergeJsonRecords, tokenUsage, type OpenString } from "../schema/index.js"
-import { VideoModel, VideoResponse, seconds, type VideoRequest } from "../video.js"
+import { mergeJsonRecords, Usage, type OpenString } from "../schema/index.js"
+import { type VideoModel, VideoResponse, type VideoRequest } from "../video.js"
 import { GoogleInteractions } from "./google-interactions.js"
-import { optionalNull } from "./shared.js"
+import { lenient, optionalNull, ProviderShared } from "./shared.js"
 import { GeminiGenerateContent } from "./utils/gemini-generate-content.js"
 import { MediaInput } from "./utils/media-input.js"
 
@@ -60,12 +60,19 @@ const Content = Schema.Struct({
   text: optionalNull(Schema.String),
 })
 
-const Usage = Schema.StructWithRest(
+const ModalityTokens = lenient(
+  Schema.Array(Schema.Struct({ modality: Schema.String, tokens: optionalNull(Schema.Number) })),
+)
+
+const NativeUsage = Schema.StructWithRest(
   Schema.Struct({
     total_input_tokens: optionalNull(Schema.Number),
     total_output_tokens: optionalNull(Schema.Number),
     total_thought_tokens: optionalNull(Schema.Number),
+    total_cached_tokens: optionalNull(Schema.Number),
     total_tokens: optionalNull(Schema.Number),
+    input_tokens_by_modality: ModalityTokens,
+    output_tokens_by_modality: ModalityTokens,
   }),
   [Schema.Record(Schema.String, Schema.Unknown)],
 )
@@ -77,7 +84,7 @@ const Interaction = Schema.Struct({
   steps: optionalNull(
     Schema.Array(Schema.Struct({ type: Schema.String, content: optionalNull(Schema.Array(Content)) })),
   ),
-  usage: optionalNull(Usage),
+  usage: optionalNull(NativeUsage),
   errors: optionalNull(
     Schema.Array(Schema.Struct({ code: optionalNull(Schema.String), message: optionalNull(Schema.String) })),
   ),
@@ -87,6 +94,8 @@ const Interaction = Schema.Struct({
 // came back. `requires_action` and `requires_continuation` are not documented for video and stay running.
 const STATUS = {
   in_progress: "running",
+  requires_action: "running",
+  requires_continuation: "running",
   completed: "completed",
   incomplete: "completed",
   failed: "failed",
@@ -138,7 +147,7 @@ const fromRequest = Effect.fn("GoogleInteractionsVideo.fromRequest")(function* (
     // `auto` follows the input image, which Omni expresses by leaving the ratio out.
     aspect_ratio: request.aspect === "auto" ? undefined : request.aspect,
     resolution: request.resolution?.toLowerCase(),
-    duration: request.duration === undefined ? undefined : `${seconds(request.duration)}s`,
+    duration: request.duration === undefined ? undefined : `${request.duration}s`,
   }
   const videoTask = task(request)
   return MediaProtocol.json(
@@ -152,7 +161,7 @@ const fromRequest = Effect.fn("GoogleInteractionsVideo.fromRequest")(function* (
           : undefined,
         generation_config: videoTask === undefined ? undefined : { video_config: { task: videoTask } },
       },
-      request.providerOptions,
+      request.native,
       request.http?.body,
     ) ?? {},
   )
@@ -162,19 +171,43 @@ const fromRequest = Effect.fn("GoogleInteractionsVideo.fromRequest")(function* (
 // 6. Response decoding
 // ---------------------------------------------------------------------------
 
-const decodeStart = route.decodeStarted(Interaction, (value) => ({
-  token: value.id,
-  snapshot: { id: value.id, ...MediaProtocol.status(STATUS, value.status) },
-}))
-
 const decodeInteraction = route.decodeJson(Interaction)
+
+type Output = Effect.Success<ReturnType<typeof decodeInteraction>>
+
+const reported = (output: Output) => {
+  const errors = output.value.errors ?? []
+  return {
+    codes: errors.flatMap((error) => {
+      const code = errorCode(error.code)
+      return code === undefined ? [] : [code]
+    }),
+    messages: errors.flatMap((error) => (error.message?.trim() ? [error.message.trim()] : [])),
+  }
+}
+
+const blocked = (codes: ReadonlyArray<string>) =>
+  codes.some((code) => code === "CONTENT_BLOCKED" || GeminiGenerateContent.contentFiltered(code))
+
+const jobStatus = (output: Output) =>
+  output.status(STATUS, output.value.status, () => {
+    const { codes, messages } = reported(output)
+    const message = `${route.name} generation failed${codes.length === 0 ? "" : ` (${codes.join(", ")})`}${messages.length === 0 ? "" : `: ${messages.join("\n")}`}`
+    if (blocked(codes)) return output.contentPolicy(message)
+    return output.failed(message, MediaProtocol.failure(FAILURE, codes[0]))
+  })
+
+const decodeStart = Effect.fn("GoogleInteractionsVideo.decodeStart")(function* (
+  response: HttpClientResponse.HttpClientResponse,
+) {
+  const output = yield* decodeInteraction(response)
+  return { token: output.value.id, status: yield* jobStatus(output) }
+})
 
 const decodeStatus = Effect.fn("GoogleInteractionsVideo.decodeStatus")(function* (
   response: HttpClientResponse.HttpClientResponse,
-  context: MediaProtocol.PollContext<Token>,
 ) {
-  const output = yield* decodeInteraction(response)
-  return { id: context.token, ...MediaProtocol.status(STATUS, output.value.status) }
+  return yield* jobStatus(yield* decodeInteraction(response))
 })
 
 const decodeResult = Effect.fn("GoogleInteractionsVideo.decodeResult")(function* (
@@ -183,22 +216,9 @@ const decodeResult = Effect.fn("GoogleInteractionsVideo.decodeResult")(function*
 ) {
   const output = yield* decodeInteraction(response)
   const decoded = output.value
-  const status = MediaProtocol.state(STATUS, decoded.status)
-  if (status === "running") return yield* output.pending(context.token)
-  const errors = decoded.errors ?? []
-  const codes = errors.flatMap((error) => {
-    const code = errorCode(error.code)
-    return code === undefined ? [] : [code]
-  })
-  const messages = errors.flatMap((error) => (error.message?.trim() ? [error.message.trim()] : []))
-  if (status === "cancelled")
-    return yield* output.ended("cancelled", `${route.name} interaction ${context.token} was cancelled`)
-  if (status === "failed") {
-    const message = `${route.name} generation failed${codes.length === 0 ? "" : ` (${codes.join(", ")})`}${messages.length === 0 ? "" : `: ${messages.join("\n")}`}`
-    if (codes.some((code) => code === "CONTENT_BLOCKED" || GeminiGenerateContent.contentFiltered(code)))
-      return yield* output.contentPolicy(message)
-    return yield* output.ended("failed", message, MediaProtocol.failure(FAILURE, codes[0]))
-  }
+  const status = yield* jobStatus(output)
+  if (status.status !== "completed") return yield* output.unfinished(status, context.token)
+  const { codes, messages } = reported(output)
   const contents = (decoded.steps ?? []).flatMap((step) => (step.type === "model_output" ? (step.content ?? []) : []))
   const videos = yield* Effect.forEach(
     contents.filter((content) => content.type === "video"),
@@ -213,7 +233,7 @@ const decodeResult = Effect.fn("GoogleInteractionsVideo.decodeResult")(function*
     },
   )
   if (videos.length === 0) {
-    if (codes.some((code) => code === "CONTENT_BLOCKED" || GeminiGenerateContent.contentFiltered(code)))
+    if (blocked(codes))
       return yield* output.contentPolicy(
         `${route.name} withheld the video${messages.length === 0 ? "" : `: ${messages.join("\n")}`}`,
       )
@@ -222,16 +242,8 @@ const decodeResult = Effect.fn("GoogleInteractionsVideo.decodeResult")(function*
   const usage = decoded.usage ?? undefined
   return new VideoResponse({
     videos,
-    usage:
-      usage === undefined
-        ? undefined
-        : tokenUsage({
-            input: usage.total_input_tokens ?? undefined,
-            output: usage.total_output_tokens ?? undefined,
-            total: usage.total_tokens ?? undefined,
-            details: { reasoningTokens: usage.total_thought_tokens ?? undefined, google: usage },
-          }),
-    providerMetadata: {
+    usage: usage === undefined ? undefined : toUsage(usage),
+    native: {
       google: {
         interactionId: decoded.id,
         model: decoded.model ?? undefined,
@@ -240,6 +252,28 @@ const decodeResult = Effect.fn("GoogleInteractionsVideo.decodeResult")(function*
     },
   })
 })
+
+// `total_output_tokens` leaves out thinking, so `outputTokens` adds it back to match `Usage`'s inclusive contract.
+const toUsage = (usage: Schema.Schema.Type<typeof NativeUsage>) => {
+  const input = usage.total_input_tokens ?? undefined
+  const thoughts = usage.total_thought_tokens ?? undefined
+  const output = ProviderShared.sumTokens(usage.total_output_tokens ?? undefined, thoughts)
+  const modality = (items: typeof usage.input_tokens_by_modality) =>
+    items?.map((item) => ({ modality: item.modality, tokens: item.tokens ?? undefined }))
+  return new Usage({
+    inputTokens: input,
+    nonCachedInputTokens: ProviderShared.subtractTokens(input, usage.total_cached_tokens ?? undefined),
+    cacheReadInputTokens: usage.total_cached_tokens ?? undefined,
+    outputTokens: output,
+    reasoningTokens: thoughts,
+    totalTokens: ProviderShared.totalTokens(input, output, usage.total_tokens ?? undefined),
+    ...ProviderShared.modalityUsage(
+      modality(usage.input_tokens_by_modality),
+      modality(usage.output_tokens_by_modality),
+    ),
+    native: { google: usage },
+  })
+}
 
 // ---------------------------------------------------------------------------
 // 7. Protocol and route

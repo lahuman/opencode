@@ -93,6 +93,7 @@ import {
   type SubagentRunState,
 } from "./run-machine"
 import { LinkedText } from "../components/linked-text"
+import { GroupMcpApps, ToolMcpApp } from "./mcp-app-view"
 import { ToolResultImages, type ToolImage } from "./tool-result-images"
 
 export function ShellSubmessage(props: { text: string; animate?: boolean }) {
@@ -708,6 +709,7 @@ export function CurrentContextToolGroup(props: {
                                         deferContent
                                         virtualizeDiff={false}
                                         onContentRendered={props.onSizeChange}
+                                        grouped
                                       />
                                     }
                                   >
@@ -808,6 +810,7 @@ export function CurrentContextToolGroup(props: {
         </div>
       </BasicTool>
       <ToolResultImages images={tools().flatMap(currentToolImages)} onContentRendered={props.onSizeChange} />
+      <GroupMcpApps tools={tools()} onContentRendered={props.onSizeChange} />
     </div>
   )
 }
@@ -1606,6 +1609,8 @@ export function ToolDisplay(
     error?: string
     /** Images the call returned. A group of calls shows its calls' images itself. */
     images?: readonly ToolImage[]
+    /** Drawn inside a group, which shows the call's MCP App itself. */
+    grouped?: boolean
   },
 ) {
   const data = useData()
@@ -1691,6 +1696,9 @@ export function ToolDisplay(
             <Dynamic component={render()} {...props} />
           </Match>
         </Switch>
+        <Show when={!props.grouped}>
+          <ToolMcpApp {...props} />
+        </Show>
         <ToolResultImages images={props.images ?? []} onContentRendered={props.onContentRendered} />
       </div>
     </Show>
@@ -1748,6 +1756,7 @@ ToolRegistry.register({
   render(props) {
     const i18n = useI18n()
     const display = createMemo(() => planExitDisplay(props.input, props.status, props.output))
+
     return (
       <Show when={display().plan}>
         <BasicTool

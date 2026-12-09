@@ -1,4 +1,3 @@
-import { Plugin } from "@opencode/core/plugin"
 import { Provider } from "@opencode/core/provider"
 import { ProviderDiagnostic } from "@opencode/core/provider-diagnostic"
 import { ProviderNotFoundError } from "@opencode/protocol/errors"
@@ -13,8 +12,6 @@ export const ProviderHandler = HttpApiBuilder.group(Api, "server.provider", (han
       .handle(
         "provider.diagnose",
         Effect.fn(function* (ctx) {
-          const plugins = yield* Plugin.Service
-          yield* plugins.awaitActivation
           const diagnostic = yield* ProviderDiagnostic.Service
           return yield* response(diagnostic.run(ctx.params.providerID, ctx.payload))
         }),

@@ -3,7 +3,6 @@ import type { LanguageModelV3, LanguageModelV3StreamPart } from "@ai-sdk/provide
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
 import { AISDK } from "@opencode/core/aisdk"
 import { ModelRetry } from "@opencode/core/model-retry"
-import { SessionRunnerRetry } from "@opencode/core/session/runner/retry"
 import { toSessionError } from "@opencode/core/session/to-session-error"
 import { Model } from "@opencode/core/model"
 import { Provider } from "@opencode/core/provider"
@@ -14,7 +13,6 @@ import {
   CompactionPart,
   HttpContext,
   InvalidRequestError,
-  isContextOverflow,
   Media,
   Message,
   ProviderID,
@@ -22,11 +20,10 @@ import {
   TransportError,
   UnknownProviderError,
 } from "@opencode/ai/effect"
-import { RequestExecutor } from "@opencode/ai/internal"
 import { compileRequest } from "@opencode/ai/testing"
 import { expect } from "bun:test"
 import { Effect, Layer, Stream } from "effect"
-import { HttpClientRequest, HttpClientResponse } from "effect/http"
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
 import { LayerNodePlatform } from "@opencode/util/effect/app-node-platform"
 import { testEffect } from "./lib/effect"
@@ -68,10 +65,8 @@ const usage = {
 const client = AI.layer.pipe(
   Layer.provide(
     Layer.succeed(
-      RequestExecutor.Service,
-      RequestExecutor.Service.of({
-        execute: () => Effect.die("Unexpected HTTP request"),
-      }),
+      HttpClient.HttpClient,
+      HttpClient.make(() => Effect.die("Unexpected HTTP request")),
     ),
   ),
 )
@@ -186,7 +181,7 @@ it.effect("projects request settings, headers, and body overlays", () =>
       ai.request({
         model: resolved,
         prompt: "Hello",
-        providerOptions: { safetySettings: [{ category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" }] },
+        native: { safetySettings: [{ category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" }] },
       }),
     )
 
@@ -389,7 +384,7 @@ it.effect("routes AI Gateway model options by upstream prefix", () =>
       modelID: Model.ID.make("openai/gpt-5.5"),
     })
     const openaiPrepared = yield* compileRequest(
-      ai.request({ model: openai, prompt: "Hello", providerOptions: { textVerbosity: "low" } }),
+      ai.request({ model: openai, prompt: "Hello", native: { textVerbosity: "low" } }),
     )
     expect(openaiPrepared.body.providerOptions).toEqual({
       gateway: { order: ["openai"] },
@@ -433,11 +428,11 @@ it.effect("closes the open AI SDK reasoning part when the next one starts", () =
     )
 
     expect(events.filter((event) => event.type.startsWith("reasoning-"))).toEqual([
-      { type: "reasoning-start", id: "rs_1:0", providerMetadata: { gateway: { generationId: "gen_1" } } },
+      { type: "reasoning-start", id: "rs_1:0", native: { gateway: { generationId: "gen_1" } } },
       { type: "reasoning-end", id: "rs_1:0" },
-      { type: "reasoning-start", id: "rs_1:1", providerMetadata: undefined },
-      { type: "reasoning-delta", id: "rs_1:1", text: "Second summary", providerMetadata: undefined },
-      { type: "reasoning-end", id: "rs_1:1", providerMetadata: { gateway: { encrypted: "final" } } },
+      { type: "reasoning-start", id: "rs_1:1", native: undefined },
+      { type: "reasoning-delta", id: "rs_1:1", text: "Second summary", native: undefined },
+      { type: "reasoning-end", id: "rs_1:1", native: { gateway: { encrypted: "final" } } },
     ])
   }),
 )
@@ -509,16 +504,16 @@ it.effect("projects replay metadata onto AI SDK prompt parts", () =>
         model: resolved,
         messages: [
           Message.assistant([
-            { type: "text", text: "Answer", providerMetadata: { anthropic: { cacheControl: { type: "ephemeral" } } } },
+            { type: "text", text: "Answer", native: { anthropic: { cacheControl: { type: "ephemeral" } } } },
             { type: "text", text: " without metadata" },
-            { type: "reasoning", text: "Think", providerMetadata: { anthropic: { signature: "signed" } } },
+            { type: "reasoning", text: "Think", native: { anthropic: { signature: "signed" } } },
             {
               type: "tool-call",
               id: "hosted",
               name: "web_search",
               input: { query: "Effect" },
               providerExecuted: true,
-              providerMetadata: { anthropic: { blockType: "server_tool_use" } },
+              native: { anthropic: { blockType: "server_tool_use" } },
             },
           ]),
         ],
@@ -871,7 +866,7 @@ it.effect("fails with a retryable transport error when response headers time out
       operation: "request",
       message: "Response headers timed out",
     })
-    expect(SessionRunnerRetry.isRetryable(error)).toBeTrue()
+    expect(error.isRetryable).toBeTrue()
   }),
 )
 
@@ -1039,7 +1034,7 @@ it.effect("preserves existing AI errors and their retry semantics unchanged", ()
     expect(error.reason).toBe(failure.reason)
     expect(error.reason).toBeInstanceOf(RateLimitError)
     expect(error.cause).toBe(error.reason)
-    expect(SessionRunnerRetry.isRetryable(error)).toBeTrue()
+    expect(error.isRetryable).toBeTrue()
   }),
 )
 
@@ -1114,7 +1109,7 @@ it.effect("classifies data-only AI SDK provider codes", () =>
     const error = yield* streamFailure(cause)
     expect(error.reason).toMatchObject({ _tag: "RateLimit" })
     expect(error.reason.http?.status).toBe(400)
-    expect(SessionRunnerRetry.isRetryable(error)).toBeTrue()
+    expect(error.isRetryable).toBeTrue()
     expect(error.reason.body).toBe(JSON.stringify(data))
     expect(error.reason.cause).toBe(cause)
     expect(error.reason.body).not.toContain("private prompt")
@@ -1135,7 +1130,7 @@ Object.entries({
       })
       const error = yield* streamFailure(cause)
       expect(error.reason).toMatchObject({ _tag: "Authentication" })
-      expect(SessionRunnerRetry.isRetryable(error)).toBeFalse()
+      expect(error.isRetryable).toBeFalse()
       expect(error.reason.body).toBe(responseBody)
       expect(error.reason.cause).toBe(cause)
     }),
@@ -1151,7 +1146,7 @@ it.effect("detects context overflow from data-only AI SDK errors", () =>
       }),
     )
     expect(error.reason).toMatchObject({ _tag: "InvalidRequest", classification: "context-overflow" })
-    expect(isContextOverflow(error)).toBeTrue()
+    expect(error.details.kind === "context-overflow").toBeTrue()
   }),
 )
 
@@ -1169,7 +1164,7 @@ it.effect("retries status-less AI SDK transport failures", () =>
       operation: "request",
     })
     expect(error.reason).not.toHaveProperty("code")
-    expect(SessionRunnerRetry.isRetryable(error)).toBeTrue()
+    expect(error.isRetryable).toBeTrue()
     expect(error.reason).toBeInstanceOf(TransportError)
     expect(error.reason).toBeInstanceOf(Error)
     expect(error.cause).toBe(error.reason)
@@ -1195,7 +1190,7 @@ it.effect("classifies native fetch failures as request transport errors", () =>
     })
     expect(error.message).toBe("connect ECONNREFUSED 127.0.0.1:443")
     expect(error.reason.cause).toBe(cause)
-    expect(SessionRunnerRetry.isRetryable(error)).toBeTrue()
+    expect(error.isRetryable).toBeTrue()
   }),
 )
 
@@ -1226,7 +1221,7 @@ it.effect("classifies mid-stream socket drops as read transport errors", () =>
       operation: "read",
       code: "UND_ERR_SOCKET",
     })
-    expect(SessionRunnerRetry.isRetryable(error)).toBeTrue()
+    expect(error.isRetryable).toBeTrue()
   }),
 )
 
@@ -1234,7 +1229,7 @@ it.effect("classifies the SSE chunk timeout as a read transport error", () =>
   Effect.gen(function* () {
     const error = yield* streamFailure(new Error("SSE read timed out"), true)
     expect(error.reason).toMatchObject({ _tag: "Transport", transport: "http", operation: "read" })
-    expect(SessionRunnerRetry.isRetryable(error)).toBeTrue()
+    expect(error.isRetryable).toBeTrue()
   }),
 )
 
