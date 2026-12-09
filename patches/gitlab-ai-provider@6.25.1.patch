@@ -1,0 +1,40 @@
+diff --git a/dist/index.js b/dist/index.js
+index 5724eba421d9925595c9d8836b234f3554d273de..e6a1fee9ba4795150b75237d9f44a575280cd507 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -296,7 +296,7 @@ var init_gitlab_direct_access_cache = __esm({
+     import_proper_lockfile2 = require("proper-lockfile");
+     import_zod = require("zod");
+     init_gitlab_direct_access_cache_prune();
+-    tokenSchema = import_zod.z.object({ token: import_zod.z.string().min(1), headers: import_zod.z.record(import_zod.z.string()) });
++    tokenSchema = import_zod.z.object({ token: import_zod.z.string().min(1), headers: import_zod.z.record(import_zod.z.string(), import_zod.z.string()) });
+     entrySchema = import_zod.z.object({ expiresAt: import_zod.z.number(), value: tokenSchema });
+     lifetime2 = 25 * 60 * 1e3;
+   }
+@@ -976,5 +976,5 @@
+ var directAccessTokenSchema = import_zod2.z.object({
+-  headers: import_zod2.z.record(import_zod2.z.string()),
++  headers: import_zod2.z.record(import_zod2.z.string(), import_zod2.z.string()),
+   token: import_zod2.z.string()
+ });
+ var DEFAULT_AI_GATEWAY_URL = "https://cloud.gitlab.com";
+diff --git a/dist/index.mjs b/dist/index.mjs
+index 6bc2574b68017a04a05365afb642d3cca4c312f1..378fdd8aa895e8022d8d0b7f9e14b44d3cd54e6e 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -275,7 +275,7 @@ var tokenSchema, entrySchema, lifetime2;
+ var init_gitlab_direct_access_cache = __esm({
+   "src/gitlab-direct-access-cache.ts"() {
+     init_gitlab_direct_access_cache_prune();
+-    tokenSchema = z.object({ token: z.string().min(1), headers: z.record(z.string()) });
++    tokenSchema = z.object({ token: z.string().min(1), headers: z.record(z.string(), z.string()) });
+     entrySchema = z.object({ expiresAt: z.number(), value: tokenSchema });
+     lifetime2 = 25 * 60 * 1e3;
+   }
+@@ -904,5 +904,5 @@
+ var directAccessTokenSchema = z2.object({
+-  headers: z2.record(z2.string()),
++  headers: z2.record(z2.string(), z2.string()),
+   token: z2.string()
+ });
+ var DEFAULT_AI_GATEWAY_URL = "https://cloud.gitlab.com";

@@ -57,7 +57,7 @@
     "devtools-protocol": "0.0.1687809",
     "electron": "44.10.1",
     "electron-updater": "6.8.9",
-    "lighthouse": "13.4.1",
+    "lighthouse": "13.7.0",
     "vite": "catalog:"
   }
 }
