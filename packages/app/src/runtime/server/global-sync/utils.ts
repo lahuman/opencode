@@ -121,6 +121,8 @@ export function normalizeProviderList(
       // Manually configured models use zero for an unknown release date, so keep them visible.
       release_date: model.time.released > 0 ? (new Date(model.time.released).toJSON()?.slice(0, 10) ?? "") : "",
       variants: Object.fromEntries(model.variants.map((variant) => [variant.id, variant.settings ?? {}])),
+      speed: model.experimental?.speed,
+      promotion: model.experimental?.promotion,
     }
   }
 

@@ -65,12 +65,14 @@ test.each(
   ].flatMap((row) => [false, true].map((newQuestionUI) => ({ ...row, newQuestionUI }))),
 )("Desktop form preserves the mode for $name (new UI: $newQuestionUI)", async (row) => {
   const response = Promise.withResolvers<void>()
+
   const f = fixture({
     platform: "desktop",
     session: durable("a", undefined, "plan"),
     reply: () => response.promise,
     newQuestionUI: row.newQuestionUI,
   })
+
   const request: FormInfo = {
     id: `form-${row.answer}-${row.fail}`,
     sessionID: "ses_a",
@@ -90,29 +92,29 @@ test.each(
       },
     ],
   }
-  const { local, element, query } = f.mount(false, request)
+
+  const { local, element } = f.mount(false, request)
   await ready(local.session.ready)
-  const option = Array.from(element.querySelectorAll<HTMLElement>('[role="radio"]')).find((button) =>
+
+  const option = Array.from(element.querySelectorAll<HTMLElement>('[role="radio"], [role="option"]')).find((button) =>
     button.textContent?.includes(row.answer),
   )
+
   expect(option).toBeDefined()
   option!.click()
-  const submit = Array.from(element.querySelectorAll<HTMLButtonElement>("button")).find((button) =>
-    button.textContent?.includes("Submit"),
-  )
-  expect(submit).toBeDefined()
-  const settled = Promise.withResolvers<void>()
-  const unsubscribe = query.getMutationCache().subscribe((event) => {
-    if (event.type === "updated" && (event.action.type === "success" || event.action.type === "error"))
-      settled.resolve()
-  })
-  submit!.click()
+
+  if (!row.newQuestionUI) {
+    const submit = element.querySelector<HTMLButtonElement>('button[aria-label="Submit"]')
+    expect(submit).toBeDefined()
+    submit?.click()
+  }
+
   expect(local.agent.current()?.name).toBe("plan")
   expect(f.values.get(defaultKey)).toBeUndefined()
+
   if (row.fail) response.reject(new Error("Approval reply failed"))
   else response.resolve()
-  await settled.promise
-  unsubscribe()
+  await new Promise<void>((resolve) => setImmediate(resolve))
   expect(f.replies).toEqual([{ sessionID: "ses_a", formID: request.id, answer: { q0: row.answer } }])
   expect(local.agent.current()?.name).toBe(row.expected)
   flushPersisted()

@@ -20,7 +20,7 @@ import { promptLocationNode } from "./fixture/prompt-location"
 import { testEffect } from "./lib/effect"
 import { permissionLayer } from "./lib/permission"
 import { globalProjectNode } from "./lib/project"
-import { executeTool, registerToolPlugin, toolDefinitions, toolIdentity } from "./lib/tool"
+import { executeTool, registerToolPlugin, toolDefinitions, toolIdentity, toolNodeReplacements } from "./lib/tool"
 
 const plugin = makeLocationNode({
   name: "test/plan-exit",
@@ -35,7 +35,7 @@ function suite(answer: Form.TerminalState) {
       Project.node.replace(globalProjectNode),
       LocationServiceMap.node.replace(promptLocationNode),
       SessionExecution.node.replace(SessionExecution.noopLayer),
-      Permission.node.replace(permissionLayer({ assert: () => Effect.void })),
+      ...toolNodeReplacements(permissionLayer({ assert: () => Effect.void })),
       Form.node.replace(
         Layer.mock(Form.Service, {
           ask: (input) =>

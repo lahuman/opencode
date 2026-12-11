@@ -86,6 +86,18 @@ describe("ai.video.start / Google Interactions", () => {
     }),
   )
 
+  // A flex job can start queued for off-peak capacity; any status a start reports keeps the job Google already began.
+  it.effect("returns the job for a queued or unknown start status", () =>
+    Effect.gen(function* () {
+      const jobs = yield* Effect.forEach(["queued", "provisioning"], (status) =>
+        ai.video
+          .start({ model, prompt: "x" })
+          .pipe(Effect.provide(layer((input) => Effect.succeed(json(input, { ...started, status }))))),
+      )
+      expect(jobs).toEqual([{ id: "v1_abc" }, { id: "v1_abc" }])
+    }),
+  )
+
   it.effect("leaves unset fields out instead of filling defaults", () =>
     Effect.gen(function* () {
       const { body } = yield* sent({ model, prompt: "x" })
@@ -169,7 +181,7 @@ describe("ai.video.start / Google Interactions", () => {
     it.effect(`rejects ${rejected.name}, which Omni has no way to send, before sending`, () =>
       Effect.gen(function* () {
         const error = yield* ai.video.start({ model, prompt: "x", ...rejected.input }).pipe(Effect.flip)
-        expect(error.reason._tag).toBe("UnsupportedOperation")
+        expect(error.reason._tag).toBe("Unsupported")
         expect(error.reason).toMatchObject({ operation: `video.${rejected.operation}` })
       }).pipe(Effect.provide(layer(() => Effect.die("an unsupported request reached the network")))),
     )
@@ -210,7 +222,17 @@ describe("ai.video.status / result / cancel / Google Interactions", () => {
   it.effect("maps documented statuses", () =>
     Effect.gen(function* () {
       const statuses = yield* Effect.forEach(
-        ["in_progress", "completed", "incomplete", "failed", "cancelled", "requires_action"],
+        [
+          "in_progress",
+          "completed",
+          "incomplete",
+          "failed",
+          "cancelled",
+          "requires_action",
+          "queued",
+          "idle",
+          "budget_exceeded",
+        ],
         (status) =>
           ai.video
             .status(model, id)
@@ -222,7 +244,10 @@ describe("ai.video.status / result / cancel / Google Interactions", () => {
         { status: "completed" },
         expect.objectContaining({ status: "failed" }),
         { status: "cancelled" },
+        { status: "completed" },
         { status: "running" },
+        { status: "completed" },
+        { status: "completed" },
       ])
     }),
   )
@@ -310,12 +335,12 @@ describe("ai.video.status / result / cancel / Google Interactions", () => {
     },
     {
       body: { id: "v1_abc", status: "failed", errors: [{ code: "SAFETY", message: "Blocked." }] },
-      tag: "ContentPolicy",
+      tag: "ContentFilter",
       message: "Google Interactions Video generation failed (SAFETY): Blocked.",
     },
     {
       body: { id: "v1_abc", status: "failed" },
-      tag: "ProviderInternal",
+      tag: "Provider",
       message: "Google Interactions Video generation failed",
     },
     {
@@ -325,12 +350,12 @@ describe("ai.video.status / result / cancel / Google Interactions", () => {
     },
     {
       body: { id: "v1_abc", status: "completed", steps: [], errors: [{ code: "PROHIBITED_CONTENT", message: "No." }] },
-      tag: "ContentPolicy",
+      tag: "ContentFilter",
       message: "Google Interactions Video withheld the video: No.",
     },
     {
       body: { id: "v1_abc", status: "incomplete", steps: [] },
-      tag: "InvalidProviderOutput",
+      tag: "InvalidOutput",
       message: "Google Interactions Video incomplete without a video",
     },
   ])

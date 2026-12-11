@@ -62,7 +62,6 @@ describe("MCP Apps", () => {
         metadata: {
           mcpApp: {
             server: "charts",
-            tool: "chart",
             resourceUri: CHART.uri,
             content: [{ type: "text", text: "chart: 3 points" }],
             structuredContent: { points: [1, 2, 3] },
@@ -87,12 +86,13 @@ describe("MCP Apps", () => {
           toolCalls: [
             {
               status: "completed",
-              mcpApp: {
-                server: "charts",
-                tool: "chart",
-                resourceUri: CHART.uri,
-                content: [{ type: "text", text: "chart: 3 points" }],
-                structuredContent: { points: [1, 2, 3] },
+              metadata: {
+                mcpApp: {
+                  server: "charts",
+                  resourceUri: CHART.uri,
+                  content: [{ type: "text", text: "chart: 3 points" }],
+                  structuredContent: { points: [1, 2, 3] },
+                },
               },
             },
           ],
@@ -110,11 +110,13 @@ describe("MCP Apps", () => {
 
       // Past the 16k characters a row keeps of a string.
       expect(yield* chart(20_000)).toMatchObject({
-        metadata: { toolCalls: [{ input: { note: "x".repeat(20_000) }, mcpApp: { resourceUri: CHART.uri } }] },
+        metadata: {
+          toolCalls: [{ input: { note: "x".repeat(20_000) }, metadata: { mcpApp: { resourceUri: CHART.uri } } }],
+        },
       })
       // Past the rows' 1M character budget, the call still completes, without its view.
       expect((yield* chart(1_100_000)).metadata?.toolCalls).toEqual([
-        expect.not.objectContaining({ mcpApp: expect.anything() }),
+        expect.not.objectContaining({ metadata: expect.anything() }),
       ])
     }),
   )
@@ -195,7 +197,7 @@ describe("MCP Apps", () => {
 
   it.live("leave tools and calls as they were while the flag is off", () =>
     Effect.gen(function* () {
-      const { place, initialized, call } = yield* setup("mcp_skills")
+      const { place, initialized, call } = yield* setup("-mcp_apps")
       expect(JSON.stringify(initialized)).not.toContain("io.modelcontextprotocol/ui")
       expect((yield* place.tools.snapshot()).definitions.map((tool) => tool.name)).toContain("charts_refresh")
       expect((yield* call("charts_chart")).metadata).toBeUndefined()

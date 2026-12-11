@@ -69,7 +69,7 @@ mock.module("@/settings/model", () => ({
   useSettings: () => ({
     visibility: { customAgents: () => active.state.visible },
     keybinds: { get: () => undefined },
-    general: { newQuestionUI: () => active.state.newQuestionUI },
+    general: { questionComposer: () => active.state.newQuestionUI, questionSubmitKey: () => "enter" },
   }),
 }))
 
@@ -90,9 +90,13 @@ const { Persist } = await import("@/runtime/persistence/storage")
 const { createMemoryComposerState } = await import("@/composer/state")
 
 const { createComposerModelSelection } = await import("@/composer/selection")
+
 const { LanguageProvider, UiI18nBridge } = await import("@/runtime/i18n/language")
+
 const { DialogProvider } = await import("@opencode/ui/context/dialog")
+
 const { CommandProvider } = await import("@/shell/commands/command")
+
 const { SessionQuestionDock } = await import("@/session/requests/session-question-dock")
 
 const cleanups: Array<() => void> = []
@@ -169,6 +173,7 @@ export function fixture(
       storage: (name = "default") => ({
         getItem: async (key: string) => {
           reads.push(`${name}:${key}`)
+
           return values.get(`${name}:${key}`) ?? null
         },
         setItem: async (key: string, value: string) => {
@@ -244,6 +249,7 @@ export function fixture(
 
       const element = document.createElement("div")
       const query = new QueryClient()
+
       const view = () =>
         createComponent(LanguageProvider, {
           locale: "en",
@@ -258,6 +264,7 @@ export function fixture(
                     if (draft) composer = createComposerModelSelection({ agent: local.agent.current })
 
                     if (!request) return null
+
                     return createComponent(QueryClientProvider, {
                       client: query,
                       get children() {
@@ -282,19 +289,25 @@ export function fixture(
             })
           },
         })
+
       if (request) document.body.append(element)
+
       const dispose = request
         ? render(view, element)
         : createRoot((dispose) => {
             view()
+
             return dispose
           })
+
       const cleanup = () => {
         dispose()
         element.remove()
         query.clear()
       }
+
       cleanups.push(cleanup)
+
       return { local, composer, dispose: cleanup, element, query }
     },
   }

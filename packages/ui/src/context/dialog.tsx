@@ -88,11 +88,13 @@ function init(container: () => HTMLElement | undefined) {
 
     try {
       const prev = machine()
+
       const attempt =
         event.type === "close" ? (event.layer ?? selectTopDialog(prev)?.attempt)
         : event.type === "dismiss" ? selectTopDialog(prev)?.attempt
         : event.type === "backdrop.click" || event.type === "layer.dismiss" ? event.attempt
         : undefined
+
       if (attempt !== undefined && layers().find((layer) => layer.attempt === attempt)?.canClose() === false) return
       const next = transitionDialogStack(prev, event)
 
@@ -182,6 +184,7 @@ function init(container: () => HTMLElement | undefined) {
     const modal = () => selectLayerModal(machine(), attempt, !!container())
     let ref: HTMLDivElement | undefined
     let dispose = () => {}
+
     const guards = new Set<() => boolean>()
     const canClose = () => [...guards].every((guard) => guard())
 
@@ -205,43 +208,49 @@ function init(container: () => HTMLElement | undefined) {
             }}
           >
             <Kobalte.Portal mount={container()}>
-              <Kobalte.Overlay
-                data-component="dialog-overlay"
-                data-floating-overlay
-                data-dialog-backdrop={selectLayerIndex(machine(), attempt)}
-                style={{ "z-index": zIndex() }}
-                onClick={() => dispatch({ type: "backdrop.click", attempt })}
-              />
+              {/* One fixed box per layer: Firefox's retained display list can drop sibling fixed boxes from a repaint
+                  on hover, leaving the dialog invisible until something forces a full repaint. */}
               <div
-                ref={ref}
-                data-dialog-layer={selectLayerIndex(machine(), attempt)}
-                style={{
-                  position: "fixed",
-                  inset: "0",
-                  "z-index": zIndex(),
-                  display: "flex",
-                  "align-items": "center",
-                  "justify-content": "center",
-                  "pointer-events": "none",
-                }}
+                data-dialog-portal
+                style={{ position: "fixed", inset: "0", "z-index": zIndex(), "pointer-events": "none" }}
               >
-                <LayerContext.Provider
-                  value={{
-                    id: effect.id,
-                    attempt,
-                    closing,
-                    setBackdropDismiss: (enabled) => dispatch({ type: "layer.backdrop-dismiss", attempt, enabled }),
-                    setExitDuration: (exitMs) => dispatch({ type: "layer.exit-duration", attempt, exitMs }),
-                    container: container(),
-                    canClose,
-                    registerCloseGuard(guard) {
-                      guards.add(guard)
-                      return () => guards.delete(guard)
-                    },
+                <Kobalte.Overlay
+                  data-component="dialog-overlay"
+                  data-floating-overlay
+                  data-dialog-backdrop={selectLayerIndex(machine(), attempt)}
+                  onClick={() => dispatch({ type: "backdrop.click", attempt })}
+                />
+                <div
+                  ref={ref}
+                  data-dialog-layer={selectLayerIndex(machine(), attempt)}
+                  style={{
+                    position: "absolute",
+                    inset: "0",
+                    display: "flex",
+                    "align-items": "center",
+                    "justify-content": "center",
+                    "pointer-events": "none",
                   }}
                 >
-                  {effect.request.element()}
-                </LayerContext.Provider>
+                  <LayerContext.Provider
+                    value={{
+                      id: effect.id,
+                      attempt,
+                      closing,
+                      setBackdropDismiss: (enabled) => dispatch({ type: "layer.backdrop-dismiss", attempt, enabled }),
+                      setExitDuration: (exitMs) => dispatch({ type: "layer.exit-duration", attempt, exitMs }),
+                      container: container(),
+                      canClose,
+                      registerCloseGuard(guard) {
+                        guards.add(guard)
+
+                        return () => guards.delete(guard)
+                      },
+                    }}
+                  >
+                    {effect.request.element()}
+                  </LayerContext.Provider>
+                </div>
               </div>
             </Kobalte.Portal>
           </Kobalte>
