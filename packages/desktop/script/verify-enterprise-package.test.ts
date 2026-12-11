@@ -23,12 +23,6 @@ const required = [
   "resources/enterprise/ripgrep/rg.exe",
   "resources/enterprise/ripgrep/LICENSE-MIT",
   "resources/enterprise/ripgrep/UNLICENSE",
-  "resources/enterprise/skill-packs/analyze-codebase/LICENSE",
-  "resources/enterprise/skill-packs/analyze-codebase/skills/analyze-codebase/SKILL.md",
-  "resources/enterprise/skill-packs/debug-problems/LICENSE",
-  "resources/enterprise/skill-packs/debug-problems/skills/debug-problems/SKILL.md",
-  "resources/enterprise/skill-packs/verify-changes/LICENSE",
-  "resources/enterprise/skill-packs/verify-changes/skills/verify-changes/SKILL.md",
   "resources/licenses/OpenCode-LICENSE",
 ]
 const enterpriseGuide = await Bun.file(new URL("../resources/enterprise/company-guide.md", import.meta.url)).text()
@@ -38,24 +32,8 @@ const ripgrepExecutable = "ripgrep executable"
 const ripgrepMIT = "MIT license"
 const ripgrepUnlicense = "Unlicense"
 const enterpriseModelCatalog = [{ id: "company-code", name: "Company Code", baseURL: "https://llm.corp.example/v1" }]
-const packLicense = "MIT License\n"
-const packSkills = {
-  "analyze-codebase": "---\nname: analyze-codebase\ndescription: Test.\n---\n\n# Analyze Codebase\n",
-  "debug-problems": "---\nname: debug-problems\ndescription: Test.\n---\n\n# Debug Problems\n",
-  "verify-changes": "---\nname: verify-changes\ndescription: Test.\n---\n\n# Verify Changes\n",
-}
-const enterpriseSkillPacks = `${JSON.stringify(
-  {
-    schemaVersion: 1,
-    packs: [
-      testPack("analyze-codebase", "Codebase Analysis", "1.0.0", true, "analyze-codebase"),
-      testPack("debug-problems", "Problem Debugging", "1.0.0", true, "debug-problems"),
-      testPack("verify-changes", "Change Verification", "1.0.0", true, "verify-changes"),
-    ],
-  },
-  null,
-  2,
-)}\n`
+
+const enterpriseSkillPacks = '{\n  "schemaVersion": 1,\n  "packs": []\n}\n'
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
@@ -651,9 +629,6 @@ async function writePortableFixture(root: string) {
   await Promise.all([
     mkdir(path.join(root, "resources/enterprise/ripgrep"), { recursive: true }),
     mkdir(path.join(root, "resources/licenses"), { recursive: true }),
-    ...Object.entries(packSkills).map(([id, skill]) =>
-      mkdir(path.join(root, `resources/enterprise/skill-packs/${id}/skills/${skillName(id)}`), { recursive: true }),
-    ),
   ])
   await Promise.all([
     Bun.write(path.join(root, "CHAI.exe"), "portable executable"),
@@ -668,10 +643,6 @@ async function writePortableFixture(root: string) {
     Bun.write(path.join(root, "resources/enterprise/ripgrep/rg.exe"), ripgrepExecutable),
     Bun.write(path.join(root, "resources/enterprise/ripgrep/LICENSE-MIT"), ripgrepMIT),
     Bun.write(path.join(root, "resources/enterprise/ripgrep/UNLICENSE"), ripgrepUnlicense),
-    ...Object.entries(packSkills).flatMap(([id, contents]) => [
-      Bun.write(path.join(root, `resources/enterprise/skill-packs/${id}/LICENSE`), packLicense),
-      Bun.write(path.join(root, `resources/enterprise/skill-packs/${id}/skills/${skillName(id)}/SKILL.md`), contents),
-    ]),
     Bun.write(path.join(root, "resources/licenses/OpenCode-LICENSE"), "MIT License\n"),
   ])
 }
@@ -943,12 +914,6 @@ const portableContents: Record<string, string> = {
   "resources/enterprise/ripgrep/rg.exe": ripgrepExecutable,
   "resources/enterprise/ripgrep/LICENSE-MIT": ripgrepMIT,
   "resources/enterprise/ripgrep/UNLICENSE": ripgrepUnlicense,
-  "resources/enterprise/skill-packs/analyze-codebase/LICENSE": packLicense,
-  "resources/enterprise/skill-packs/analyze-codebase/skills/analyze-codebase/SKILL.md": packSkills["analyze-codebase"],
-  "resources/enterprise/skill-packs/debug-problems/LICENSE": packLicense,
-  "resources/enterprise/skill-packs/debug-problems/skills/debug-problems/SKILL.md": packSkills["debug-problems"],
-  "resources/enterprise/skill-packs/verify-changes/LICENSE": packLicense,
-  "resources/enterprise/skill-packs/verify-changes/skills/verify-changes/SKILL.md": packSkills["verify-changes"],
   "resources/licenses/OpenCode-LICENSE": "MIT License\n",
 }
 
@@ -979,34 +944,4 @@ function enterpriseManifest() {
     null,
     2,
   )}\n`
-}
-
-function testPack(
-  id: keyof typeof packSkills,
-  displayName: string,
-  version: string,
-  defaultEnabled: boolean,
-  member: string,
-) {
-  return {
-    id,
-    displayName,
-    description: "Test pack.",
-    version,
-    repository: `https://github.com/example/${id}`,
-    defaultEnabled,
-    root: `skill-packs/${id}/skills`,
-    members: [member],
-    license: `skill-packs/${id}/LICENSE`,
-    treeSHA256: createHash("sha256")
-      .update(
-        `LICENSE\0${createHash("sha256").update(packLicense).digest("hex")}\n` +
-          `skills/${member}/SKILL.md\0${createHash("sha256").update(packSkills[id]).digest("hex")}\n`,
-      )
-      .digest("hex"),
-  }
-}
-
-function skillName(id: string) {
-  return id
 }

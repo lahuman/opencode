@@ -29,9 +29,6 @@ const requiredEntries = [
   "resources/enterprise/ripgrep/rg.exe",
   "resources/enterprise/ripgrep/LICENSE-MIT",
   "resources/enterprise/ripgrep/UNLICENSE",
-  "resources/enterprise/skill-packs/analyze-codebase/LICENSE",
-  "resources/enterprise/skill-packs/debug-problems/LICENSE",
-  "resources/enterprise/skill-packs/verify-changes/LICENSE",
   "resources/licenses/OpenCode-LICENSE",
 ] as const
 const enterpriseGuide = new Uint8Array(
@@ -280,15 +277,6 @@ function requiredFiles<T>(read: (entry: RequiredEntry) => T): Record<RequiredEnt
     "resources/enterprise/ripgrep/rg.exe": read("resources/enterprise/ripgrep/rg.exe"),
     "resources/enterprise/ripgrep/LICENSE-MIT": read("resources/enterprise/ripgrep/LICENSE-MIT"),
     "resources/enterprise/ripgrep/UNLICENSE": read("resources/enterprise/ripgrep/UNLICENSE"),
-    "resources/enterprise/skill-packs/analyze-codebase/LICENSE": read(
-      "resources/enterprise/skill-packs/analyze-codebase/LICENSE",
-    ),
-    "resources/enterprise/skill-packs/debug-problems/LICENSE": read(
-      "resources/enterprise/skill-packs/debug-problems/LICENSE",
-    ),
-    "resources/enterprise/skill-packs/verify-changes/LICENSE": read(
-      "resources/enterprise/skill-packs/verify-changes/LICENSE",
-    ),
     "resources/licenses/OpenCode-LICENSE": read("resources/licenses/OpenCode-LICENSE"),
   }
 }

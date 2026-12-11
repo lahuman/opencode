@@ -105,30 +105,13 @@ The focused desktop command is the package-fixture check; it exercises the unpac
 
 ### Desktop modes and bundled skills
 
-Plan supports code analysis, diagnosis, change review, and planning with read-only tools. It can load a skill either from an explicit `@` attachment in the composer or through the model's `skill` tool. Loading a skill does not change modes or authorize file edits or shell commands. Analysis and review requests should finish with findings in Plan; unavailable execution checks must be reported as not run.
+CHAI uses the standard OpenCode Plan agent. Use `/plan` or the mode picker to select Plan. The agent discusses plans in the conversation. When explicitly asked to save a plan, it can write under `~/.opencode/plan`.
 
-Use `/plan` to select Plan and `/build` to select Build. Repeating either command keeps that mode selected. The mode picker is also an explicit user selection. For a model-proposed transition, the model calls `plan_exit`, the application displays an approval form, and choosing **Build now** submits approval. Typing those words into the conversation is an ordinary message and does not switch the mode. **Keep planning**, dismissal, and a failed approval submission must leave Plan selected.
+Select `/build` or choose Build from the mode picker before implementation. Repeating either command keeps the selected mode. New Desktop drafts start in Build.
 
-The three bundled skills have distinct, complementary roles:
+The portable package ships an empty enterprise skill catalog.
 
-| Skill              | Purpose                                      | Plan outcome                                             | Build outcome when requested                                     |
-| ------------------ | -------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------- |
-| `analyze-codebase` | Trace structure, behavior, and change impact | Findings with code references and explicit uncertainty   | Analysis supports the requested implementation                   |
-| `debug-problems`   | Find the cause of a reported problem         | Code and existing-log investigation; reproduction limits | Reproduce, fix when authorized, and verify the cause             |
-| `verify-changes`   | Review changes and assess completion         | Findings, requirement coverage, and checks not yet run   | Run relevant checks and report fresh results and remaining risks |
-
-These skills guide the model; they do not form an automatic job pipeline. Select the relevant skill with `@` and state the intended outcome, for example `@analyze-codebase 로그인 흐름을 설명해줘`, `@debug-problems 이 오류의 원인을 찾아줘`, or `@verify-changes 변경사항을 리뷰하고 미검증 항목을 알려줘`. A request such as `@verify-changes 관련 테스트를 실행해서 완료 여부를 검증해줘` requires execution; when starting in Plan, complete available inspection and obtain approval through the form before running commands. Verification alone does not authorize additional fixes, commits, pushes, or deployment.
-
-For Windows acceptance, check these paths with the configured company model and retain the actual model ID and tool-call evidence:
-
-- Select `/plan` twice and confirm Plan remains selected. Attach each bundled skill and confirm it is included in the submitted request.
-- Request analysis or review only. Confirm the model uses available read-only tools and returns findings without demanding Build approval.
-- Request implementation or execution from Plan. Confirm a real approval form appears, **Keep planning** leaves Plan selected, and **Build now** switches the current task to Build.
-- Open a new task after Build approval, including in another workspace, and confirm Build is the default. Reload and confirm an existing task explicitly set to Plan still uses Plan.
-- Resume an older conversation after updating the application. Confirm the current mode replaces outdated Plan instructions.
-- Confirm command-based verification distinguishes passed, failed, skipped, and unavailable checks. A static review alone must not be described as a successful test run.
-
-Automated tests cover mode state, approval forms, skill delivery, and packaging. They do not establish how every company model interprets the instructions; the model-backed acceptance above remains necessary for a release. Source edits require a newly built application/server before they affect an installed desktop.
+For Windows acceptance, use the configured company model to verify that an analysis request stays in Plan, that an implementation request asks for an explicit mode change, and that selecting Build enables implementation. Reopen a saved Plan session to check that its selected agent persists.
 
 ### Desktop integration verification, 2026-10-24
 

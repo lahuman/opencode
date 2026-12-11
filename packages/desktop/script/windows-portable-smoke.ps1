@@ -458,9 +458,6 @@ function Expand-PortableArchive {
     "resources/enterprise/ripgrep/rg.exe",
     "resources/enterprise/ripgrep/LICENSE-MIT",
     "resources/enterprise/ripgrep/UNLICENSE",
-    "resources/enterprise/skill-packs/analyze-codebase/LICENSE",
-    "resources/enterprise/skill-packs/debug-problems/LICENSE",
-    "resources/enterprise/skill-packs/verify-changes/LICENSE",
     "resources/licenses/OpenCode-LICENSE"
   )) {
     [void](Assert-PortablePayload -ApplicationDirectory $executables[0].DirectoryName -RelativePath $resource)
@@ -482,19 +479,6 @@ function Test-BundledRipgrep {
   $version = @(& $ripgrep "--version" 2>&1)
   if ($LASTEXITCODE -ne 0 -or $version.Count -eq 0 -or $version[0] -notmatch "\Aripgrep 15\.1\.0") {
     throw "Bundled ripgrep version check failed"
-  }
-
-  $skill = Join-Path $ApplicationDirectory "resources/enterprise/skill-packs/analyze-codebase/skills/analyze-codebase"
-  Push-Location -LiteralPath $skill
-  try {
-    $files = @(& $ripgrep "--no-config" "--files" "--hidden" "--glob=!**/SKILL.md" "." 2>&1)
-    if ($LASTEXITCODE -ne 0) { throw "Bundled ripgrep skill enumeration failed" }
-  } finally {
-    Pop-Location
-  }
-  $normalized = @($files | ForEach-Object { $_.ToString().Replace("\", "/").TrimStart([char[]]@(".", "/")) })
-  if ($normalized -notcontains "agents/openai.yaml" -or @($normalized | Where-Object { $_ -match "(^|/)SKILL\.md\z" }).Count -ne 0) {
-    throw "Bundled ripgrep skill enumeration failed"
   }
 }
 

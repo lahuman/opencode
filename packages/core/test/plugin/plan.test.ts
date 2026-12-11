@@ -1,10 +1,6 @@
 import { describe, expect } from "bun:test"
 import { ToolFailure } from "@opencode/ai/effect"
 import { Effect, Option, Types } from "effect"
-import type { SessionContext } from "@opencode/plugin/effect/session"
-import { Model } from "@opencode/schema/model"
-import { Provider } from "@opencode/schema/provider"
-import type { Message } from "@opencode/ai"
 import type { ToolHooks } from "@opencode/plugin/effect/tool"
 import { Agent } from "@opencode/core/agent"
 import { Environment } from "@opencode/core/environment/index"
@@ -17,7 +13,6 @@ import { Global } from "@opencode/util/global"
 import path from "path"
 import { it } from "../lib/effect"
 import { host } from "./host"
-import { withEnv } from "../fixture/env"
 
 const sessionID = Session.ID.make("ses_plan_test")
 const plan = Agent.ID.make("plan")
@@ -27,8 +22,6 @@ const planDirectory = path.join(home, ".opencode", "plan")
 /** Runs the plan plugin against stubbed domains, capturing the plan agent and the tool hook. */
 const run = Effect.fnUntraced(function* () {
   let toolHook: ((input: ToolHooks["execute.after"]) => Effect.Effect<void>) | undefined
-  let beforeHook: ((input: ToolHooks["execute.before"]) => Effect.Effect<void, Tool.Error>) | undefined
-  let contextHook: ((input: SessionContext) => Effect.Effect<void>) | undefined
   const defaults = Agent.Info.default(plan)
   const planAgent: Types.DeepMutable<Agent.Info> = {
     ...defaults,
@@ -54,22 +47,11 @@ const run = Effect.fnUntraced(function* () {
           return Effect.succeed({ dispose: Effect.void })
         },
       },
-      session: {
-        hook: (name, callback) => {
-          if (name === "context") contextHook = callback as typeof contextHook
-          return Effect.succeed({ dispose: Effect.void })
-        },
-      },
       tool: {
         transform: () => Effect.die("unused tool.transform"),
         reload: () => Effect.die("unused tool.reload"),
         list: () => Effect.die("unused tool.list"),
         hook: (name, callback) => {
-          if (name === "execute.before") {
-            // Registration correlates the generic hook name with this callback.
-            // oxlint-disable-next-line typescript-eslint/no-unsafe-type-assertion
-            beforeHook = callback as unknown as (input: ToolHooks["execute.before"]) => Effect.Effect<void, Tool.Error>
-          }
           if (name === "execute.after") {
             // Hook names and callbacks are correlated, but TypeScript does not narrow this generic registration API.
             // oxlint-disable-next-line typescript-eslint/no-unsafe-type-assertion
@@ -84,19 +66,7 @@ const run = Effect.fnUntraced(function* () {
     Effect.provideService(Environment.Service, Environment.make(Environment.localID, driver)),
   )
   if (!toolHook) return yield* Effect.die("plan plugin did not register a tool hook")
-  if (!contextHook) return yield* Effect.die("plan plugin did not register a context guard")
-  if (!beforeHook) return yield* Effect.die("plan plugin did not register an execution guard")
-  return { contextHook, toolHook, beforeHook, files: Environment.makeFiles(driver), planAgent }
-})
-
-const request = (agent: Agent.ID, messages: Array<Message>): SessionContext => ({
-  sessionID,
-  agent,
-  model: { id: Model.ID.make("test-model"), providerID: Provider.ID.make("test") },
-  system: [],
-  messages,
-  tools: {},
-  options: {},
+  return { toolHook, files: Environment.makeFiles(driver), planAgent }
 })
 
 type ToolErrorEvent = Extract<ToolHooks["execute.after"], { readonly status: "error" }>
@@ -130,45 +100,6 @@ describe("plan plugin instructions", () => {
 })
 
 describe("plan plugin mutations", () => {
-  it.effect("enterprise Plan removes mutation and MCP tools and rejects direct execution", () =>
-    withEnv({ OPENCODE_ENTERPRISE_OFFLINE: "1" }, () =>
-      Effect.gen(function* () {
-        const { contextHook, beforeHook } = yield* run()
-        const event = request(plan, [])
-        event.tools = Object.fromEntries(
-          ["read", "git_diff", "skill", "plan_exit", "shell", "edit", "mcp_mutate", "execute"].map((name) => [
-            name,
-            { description: name, input: { type: "object" } },
-          ]),
-        )
-        yield* contextHook(event)
-        expect(Object.keys(event.tools)).toEqual(["read", "git_diff", "skill", "plan_exit"])
-        for (const tool of ["shell", "edit", "mcp_mutate", "execute"]) {
-          const error = yield* beforeHook({
-            tool,
-            codemode: false,
-            input: {},
-            sessionID,
-            agent: plan,
-            messageID: SessionMessage.ID.make("msg_plan_guard"),
-            id: Tool.CallID.make("call_plan_guard"),
-          }).pipe(Effect.flip)
-          expect(error.message).toContain("in Plan mode")
-        }
-        for (const tool of ["read", "skill"]) {
-          yield* beforeHook({
-            tool,
-            codemode: false,
-            input: {},
-            sessionID,
-            agent: plan,
-            messageID: SessionMessage.ID.make("msg_plan_guard"),
-            id: Tool.CallID.make("call_plan_guard"),
-          })
-        }
-      }),
-    ),
-  )
   it.effect("does not create the Plan directory during activation", () =>
     Effect.gen(function* () {
       const { files } = yield* run()

@@ -1996,8 +1996,8 @@ test("explicit mode commands keep Plan selected until Build is requested", async
   }
 })
 
-test("Plan submits all three workflow skills as mentions without changing modes", async ({ page }) => {
-  const skills = ["analyze-codebase", "debug-problems", "verify-changes"]
+test("Plan submits project skills as mentions without changing modes", async ({ page }) => {
+  const skills = ["project-review", "project-debug", "project-check"]
   const prompts: unknown[] = []
   const sessionID = "ses_plan_skills"
 

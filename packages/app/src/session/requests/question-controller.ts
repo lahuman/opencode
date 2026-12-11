@@ -1,5 +1,5 @@
 import { createMemo, createSignal, onCleanup, runWithOwner, untrack } from "solid-js"
-import type { FormAnswer, FormInfo } from "@opencode/client/promise"
+import type { FormInfo } from "@opencode/client/promise"
 import type { ServerSDK } from "@/runtime/server/client"
 import { ScopedKey } from "@/runtime/server/scope"
 import { showToast } from "@/shell/notifications/toast"
@@ -25,7 +25,6 @@ export function createQuestionDock(
     language: { t: (key: "common.requestFailed") => string }
     request: () => FormInfo
     onSubmit: () => void
-    onAnswered?: (answer: FormAnswer) => void
   } & (
     | { sdk: Pick<ServerSDK, "scope" | "api" | "event">; respond?: never }
     | { sdk?: never; respond: (action: QuestionSendAction) => void }
@@ -88,10 +87,7 @@ export function createQuestionDock(
           ? serverSDK.api.session.form.reply({ ...target, answer: action.answer }, { signal: current.signal })
           : serverSDK.api.session.form.cancel(target, { signal: current.signal }),
       ).then(
-        () => {
-          if (action.type === "reply") input.onAnswered?.(action.answer)
-          dispatch({ type: "request.succeeded", attempt })
-        },
+        () => dispatch({ type: "request.succeeded", attempt }),
         (error: Error) => dispatch({ type: "request.failed", attempt, error: error.message }),
       )
     })

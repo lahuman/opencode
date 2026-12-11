@@ -193,7 +193,8 @@ function decodeCatalog(raw: string) {
     }
   })()
   if (!isRecord(value) || !hasExactKeys(value, ["packs", "schemaVersion"]) || value.schemaVersion !== 1) invalid()
-  if (!Array.isArray(value.packs) || value.packs.length === 0) invalid()
+
+  if (!Array.isArray(value.packs)) invalid()
   const packs = value.packs.map((item) => {
     if (!isRecord(item) || !hasExactKeys(item, packKeys)) invalid()
     if (

@@ -10,7 +10,7 @@ import { Icon } from "@opencode/ui/icon"
 import { Keybind } from "@opencode/ui/keybind"
 import { useSpring } from "@opencode/ui/motion-spring"
 import { frameLoop, observeReducedMotion, prefersReducedMotion, Spring } from "@opencode/ui/motion"
-import type { FormAnswer, FormInfo } from "@opencode/client/promise"
+import type { FormInfo } from "@opencode/client/promise"
 import { useLanguage } from "@/runtime/i18n/language"
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { createResizeObserver } from "@solid-primitives/resize-observer"
@@ -143,7 +143,6 @@ function Option(props: {
 
 export const SessionQuestionDockClassic: Component<{
   request: FormInfo
-  onAnswered?: (answer: FormAnswer) => void
   onSubmit?: () => void
   // Answers from the composer: preset answers above, a custom answer field with the actions below.
   composer?: boolean
@@ -160,7 +159,6 @@ export const SessionQuestionDockClassic: Component<{
     language,
     request: () => props.request,
     onSubmit: () => props.onSubmit?.(),
-    onAnswered: props.onAnswered,
   })
 
   const questions = form.questions

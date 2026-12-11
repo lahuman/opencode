@@ -148,94 +148,12 @@ test("opens only the repository belonging to a verified pack ID", async () => {
   expect(opened).toEqual(["https://github.com/anomalyco/opencode"])
 })
 
-test("ships three focused development skills", async () => {
+test("ships an empty skill catalog without bundled skill files", async () => {
   const enterprise = join(import.meta.dir, "../../resources/enterprise")
   const verified = await verifyEnterpriseSkillPacks(enterprise)
 
-  expect(verified.packs.map((pack) => ({ id: pack.id, version: pack.version, enabled: pack.defaultEnabled }))).toEqual([
-    { id: "analyze-codebase", version: "1.1.0", enabled: true },
-    { id: "debug-problems", version: "1.1.0", enabled: true },
-    { id: "verify-changes", version: "1.1.0", enabled: true },
-  ])
-  expect(verified.packs.map((pack) => pack.members)).toEqual([
-    ["analyze-codebase"],
-    ["debug-problems"],
-    ["verify-changes"],
-  ])
-})
-
-test("ships intuitive English names with Korean descriptions", async () => {
-  const enterprise = join(import.meta.dir, "../../resources/enterprise")
-  const catalog = await Bun.file(join(enterprise, "skill-packs.json")).json()
-
-  expect(catalog.packs.map((pack: { displayName: string; description: string }) => [pack.displayName, pack.description])).toEqual([
-    ["Codebase Analysis", "기존 코드의 구조, 동작 흐름, 변경 영향 범위를 분석합니다."],
-    ["Problem Debugging", "버그, 테스트 실패, 빌드 오류의 근본 원인을 체계적으로 조사합니다."],
-    ["Change Verification", "변경사항을 리뷰하고 테스트, 타입 검사, 빌드와 diff로 최종 검증합니다."],
-  ])
-
-  const descriptions = {
-    "analyze-codebase":
-      "기존 코드의 구조와 동작 흐름을 이해하거나 변경 대상과 영향 범위를 파악해야 할 때 사용합니다.",
-    "debug-problems":
-      "버그, 테스트 실패, 빌드 오류 또는 예상치 못한 동작의 근본 원인을 조사해야 할 때 사용합니다.",
-    "verify-changes":
-      "변경사항을 리뷰하거나 작업 완료·커밋·PR 전에 요구사항과 검증 결과를 확인할 때 사용합니다.",
-  }
-
-  for (const [name, description] of Object.entries(descriptions)) {
-    const file = await Array.fromAsync(
-      new Bun.Glob(`skill-packs/*/skills/${name}/SKILL.md`).scan({ cwd: enterprise, absolute: true, onlyFiles: true }),
-    )
-    expect(file).toHaveLength(1)
-    expect(await Bun.file(file[0]).text()).toContain(`name: ${name}\ndescription: ${description}\n`)
-  }
-
-  const interfaces = {
-    "analyze-codebase": [
-      "Codebase Analysis",
-      "코드 구조와 변경 영향 범위 분석",
-      "Use $analyze-codebase to analyze the current code structure and change impact.",
-    ],
-    "debug-problems": [
-      "Problem Debugging",
-      "문제의 근본 원인을 체계적으로 조사",
-      "Use $debug-problems to investigate the root cause before proposing a fix.",
-    ],
-    "verify-changes": [
-      "Change Verification",
-      "변경사항을 리뷰하고 실행 결과로 최종 검증",
-      "Use $verify-changes to review the current changes and report completed checks, remaining defects, and checks still requiring execution.",
-    ],
-  }
-  for (const [name, [displayName, shortDescription, defaultPrompt]] of Object.entries(interfaces)) {
-    const content = await Bun.file(
-      join(enterprise, `skill-packs/${name}/skills/${name}/agents/openai.yaml`),
-    ).text()
-    expect(content.replaceAll("\r\n", "\n")).toContain(
-      `display_name: "${displayName}"\n  short_description: "${shortDescription}"`,
-    )
-    expect(content).toContain(`default_prompt: "${defaultPrompt}"`)
-  }
-})
-
-test("ships skill guidance without public network acquisition paths", async () => {
-  const enterprise = join(import.meta.dir, "../../resources/enterprise")
-  const files = await Array.fromAsync(
-    new Bun.Glob("skill-packs/{analyze-codebase,debug-problems,verify-changes}/**/*.md").scan({
-      cwd: enterprise,
-      absolute: true,
-      onlyFiles: true,
-    }),
-  )
-
-  expect(files.length).toBeGreaterThan(0)
-  for (const file of files) {
-    const content = await Bun.file(file).text()
-    expect(content).not.toMatch(/https?:\/\//i)
-    expect(content).not.toMatch(/\b(?:npm|pnpm|yarn|bun|pip|uv|brew)\s+install\b|\bgit\s+clone\b|\b(?:curl|wget)\b/i)
-    expect(content).not.toMatch(/superpowers:|general-purpose/i)
-  }
+  expect(verified.packs).toEqual([])
+  expect(await Array.fromAsync(new Bun.Glob("skill-packs/**/*").scan({ cwd: enterprise, onlyFiles: true }))).toEqual([])
 })
 
 async function skillPackFixture(input: { debugMember?: string } = {}) {

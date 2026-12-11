@@ -1,7 +1,7 @@
 {
   "name": "@opencode/desktop",
   "private": true,
-  "version": "2.5.1",
+  "version": "2.5.2",
   "type": "module",
   "license": "MIT",
   "homepage": "https://opencode.ai",
@@ -25,7 +25,6 @@
     "package:enterprise:win": "bun ./script/package-enterprise-win.ts",
     "verify:enterprise:package": "bun ./script/verify-enterprise-package.ts ./dist/win-unpacked",
     "smoke:enterprise:portable": "powershell -NoProfile -ExecutionPolicy Bypass -File ./script/windows-portable-smoke.ps1",
-    "update:enterprise:skill-packs": "bun ./script/update-enterprise-skill-packs.ts",
     "generate:enterprise:manifest": "bun ./script/enterprise-manifest.ts",
     "package:linux": "electron-builder --linux --config electron-builder.config.ts",
     "bench:startup": "bun ./script/bench-startup.ts"

@@ -461,12 +461,10 @@ test("portable smoke validates every required extracted payload and a nonempty e
   expect(archive).toContain('Status -ne "NotSigned"')
 })
 
-test("portable smoke executes bundled ripgrep and enumerates an enterprise skill", async () => {
+test("portable smoke executes bundled ripgrep", async () => {
   const script = await Bun.file(scriptPath).text()
   expect(script).toContain("function Test-BundledRipgrep")
   expect(script).toContain('"--version"')
-  expect(script).toContain('"--glob=!**/SKILL.md"')
-  expect(script).toContain('"agents/openai.yaml"')
   expect(script).toContain("Test-BundledRipgrep -ApplicationDirectory $application.Directory")
 })
 

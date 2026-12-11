@@ -358,15 +358,6 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     // would close it and drop a commit still waiting for its echo.
     const directory = createMemo(() => sdk().directory)
 
-    const defaults =
-      platform.platform === "desktop"
-        ? persisted(
-            Persist.serverGlobal(serverSDK.scope, "agent-default"),
-            Persistence.struct({ agent: Persistence.optional(Schema.String) }),
-            { agent: undefined },
-          )
-        : undefined
-
     // Follows the routed Session's directory: the Session route keeps this provider while tabs switch workspaces.
     const workspace = createMemo(() => {
       const opened = acquireWorkspace(serverSDK.scope, directory(), platform)
@@ -451,23 +442,14 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       list,
       visible: agentsVisible,
       current() {
-        const fallback = defaults ? (defaults[0].agent ?? "build") : agentsVisible() ? list()[0]?.name : "build"
+        const fallback = platform.platform !== "desktop" && agentsVisible() ? list()[0]?.name : "build"
 
         return pickAgent(scope()?.agent ?? durable()?.agent ?? fallback)
-      },
-      setDefault(name: string) {
-        defaults?.[1]("agent", name)
       },
       set(name: string | undefined) {
         const item = pickAgent(name)
 
-        if (!item) {
-          if (defaults && name === "build" && list().length === 0) {
-            edit({ type: "agent", agent: name, previous: snapshot() })
-          }
-
-          return
-        }
+        if (!item) return
 
         batch(() => {
           const previous = snapshot()
@@ -813,7 +795,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       model,
       agent,
       session: {
-        ready: () => ready() && (defaults?.[3]() ?? true),
+        ready,
         reset() {
           setDraft(undefined)
         },

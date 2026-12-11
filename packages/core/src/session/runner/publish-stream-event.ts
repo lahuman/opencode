@@ -129,7 +129,6 @@ export const createStreamEventPublisher = (bus: Pick<Bus.Interface, "publish">, 
   let outputStarted = false
   let stepFailure: SessionError.Error | undefined
   let stepSettlement: StepRecord["finish"]
-  let planDeclined = false
 
   const startAssistant = Effect.fnUntraced(function* () {
     if (stepStarted) return assistantMessageID
@@ -606,7 +605,6 @@ export const createStreamEventPublisher = (bus: Pick<Bus.Interface, "publish">, 
     tool.settled = true
     LiveToolMetadata.clear(assistantMessageID, id)
     const content = result.content
-    if (input.agent === "plan" && name === "plan_exit" && result.metadata?.agent === "plan") planDeclined = true
     if (!isReadonlyArrayNonEmpty(content)) return yield* Effect.die(new Error(`Tool execution has no content: ${id}`))
     yield* bus.publish(SessionEvent.Tool.Success, {
       sessionID: input.sessionID,
@@ -637,9 +635,10 @@ export const createStreamEventPublisher = (bus: Pick<Bus.Interface, "publish">, 
       providerFailed,
       failure: stepFailure,
       finish: stepSettlement,
-      needsContinuation:
-        !planDeclined &&
-        Iterable.some(tools.values(), (tool) => !tool.providerExecuted && (tool.called || tool.settled)),
+      needsContinuation: Iterable.some(
+        tools.values(),
+        (tool) => !tool.providerExecuted && (tool.called || tool.settled),
+      ),
     }),
     startAssistant,
     streamed,
