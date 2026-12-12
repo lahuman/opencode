@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url"
 import { Arch, type Configuration } from "electron-builder"
 import { NativeArch } from "../../script/native-arch"
 import { validateEnterpriseBuild } from "./script/enterprise-build"
+import { ENTERPRISE_DESKTOP_IDENTITY } from "./src/enterprise-profile"
 import { DESKTOP_NATIVE_ENGLISH } from "@opencode/app/i18n/desktop-native"
 import { CLI_BINARIES, getCurrentCli, nodePtyPackage } from "./script/utils"
 import { previewBinding, verifyPreviewBinding } from "./script/preview-binding"
@@ -304,13 +305,13 @@ export function getConfig() {
 
 function getEnterpriseConfig() {
   validateEnterpriseBuild(process.env)
-  const appId = "com.company.sfmi"
+  const appId = ENTERPRISE_DESKTOP_IDENTITY.appId
   const base = getBase(appId)
 
   return {
     ...base,
     appId,
-    productName: "CHAI",
+    productName: ENTERPRISE_DESKTOP_IDENTITY.name,
     artifactName: "chai-${version}-${os}-${arch}.${ext}",
     protocols: undefined,
     publish: undefined,

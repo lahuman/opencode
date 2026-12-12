@@ -1,5 +1,6 @@
 import { app } from "electron"
 import { ENTERPRISE_ENABLED } from "../enterprise"
+import { ENTERPRISE_DESKTOP_IDENTITY } from "../enterprise-profile"
 import { desktopRuntimeFeatures, type Channel } from "./runtime-features"
 import { resolveIdentity } from "./identity"
 
@@ -11,7 +12,7 @@ export { ENTERPRISE_ENABLED, desktopRuntimeFeatures }
 export const VERSION = app.isPackaged ? app.getVersion() : (process.env.OPENCODE_VERSION ?? app.getVersion())
 
 export function desktopIdentity(input: { channel: Channel; enterprise: boolean }) {
-  if (input.enterprise) return { appId: "com.company.sfmi", name: "CHAI" }
+  if (input.enterprise) return ENTERPRISE_DESKTOP_IDENTITY
   if (input.channel === "dev" || input.channel === "local")
     return { appId: "ai.opencode.desktop.dev", name: "CHAI Dev" }
   if (input.channel === "beta") return { appId: "ai.opencode.desktop.beta", name: "CHAI Beta" }

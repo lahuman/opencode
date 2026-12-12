@@ -2,9 +2,40 @@
 
 This runbook is the only supported operator path from a reviewed source revision to Windows acceptance for the CHAI portable release. It produces an unsigned Windows x64 ZIP and its integrity artifacts; it does not install the application, register a protocol, migrate data from the former Pilot application, or remove user data.
 
-## Latest build record, 2026-11-02
+## Maintain the CHAI offline branch
 
-The primary deliverable is the Windows x64 offline desktop application. The current local build is CHAI 2.2.6 with the desktop About/info screen reduced to the CHAI wordmark. The ZIP is a build-host verified artifact; Windows acceptance and company-model conversation acceptance have not been completed for this build.
+Use `origin/dev` as the upstream baseline for `enterprise-pilot`. Fetch it before each integration. Check which commits are unique to each branch and preview the merge before changing the worktree.
+
+```powershell
+git fetch origin dev
+bun script/chai-merge.ts
+```
+
+Run from the repository root. When `dev ahead` is zero, skip the merge. Otherwise preview committed changes with `git merge-tree --write-tree --name-only HEAD origin/dev`. Shared paths are review candidates, including tracked worktree edits. Use `--all` for more than ten paths. Inspect only relevant hunks with `git diff HEAD...origin/dev -- <path>` and `git diff origin/dev...HEAD -- <path>`. Keep full test logs locally and report counts and failures.
+
+Resolve shared behavior from `dev` and retain CHAI's offline requirements. The script exits nonzero for local Plan plugin changes since the common ancestor or a nonempty or malformed skill list. Rerun after integration to compare Plan against the fetched `dev`, then run the source checks below.
+
+Use the existing profile boundaries for CHAI-specific changes.
+
+| Change | Owner |
+| --- | --- |
+| Windows x64 ZIP, bundled resources and build verification | `packages/desktop/script/package-enterprise-win.ts` and the `OPENCODE_ENTERPRISE=1` path in `packages/desktop` |
+| Offline server policy and internal model access | `packages/core/src/enterprise.ts` and the desktop profile that sets `OPENCODE_ENTERPRISE_OFFLINE=1` |
+| CHAI-only desktop interface | The existing enterprise platform integration in `packages/app` and `packages/desktop` |
+
+Keep user-visible CHAI branding separate from release and Windows identifiers. Review each value in its owning file before making a naming change.
+
+| Value | Role |
+| --- | --- |
+| `CHAI` | Desktop display name and source for the packaged `CHAI.exe` name |
+| `chai` | Lowercase prefix for the ZIP and accompanying release files |
+| `com.company.sfmi` | Windows app ID and existing `%LOCALAPPDATA%` scope for settings and credentials |
+
+The enterprise desktop identity lives in [`packages/desktop/src/enterprise-profile.ts`](../../packages/desktop/src/enterprise-profile.ts). A display-name change also needs a review of the visible wordmark and the package checks that assert the executable name. Changing the Windows app ID requires a data migration decision.
+
+## Build record, 2026-11-02
+
+The primary deliverable is the Windows x64 offline desktop application. This build was CHAI 2.2.6 with the desktop About/info screen reduced to the CHAI wordmark. The ZIP is a build-host verified artifact; Windows acceptance and company-model conversation acceptance have not been completed for this build.
 
 ### Changes included
 

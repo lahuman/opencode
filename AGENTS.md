@@ -3,6 +3,10 @@
 - This repository does not use Changesets. Do not add `.changeset` files; follow the existing release workflow instead.
 - The default branch is `dev`. Base branches and worktrees on `origin/dev`, target PRs at `dev`, and diff against `origin/dev` unless told otherwise.
 
+## CHAI offline branch
+
+- On `enterprise-pilot`, start dev integrations with `git fetch origin dev` and `bun script/chai-merge.ts`. Skip merging when dev is already included. Review shared paths first and keep full logs local. See [offline boundaries and naming](docs/enterprise/windows-portable-chai-release.md#maintain-the-chai-offline-branch).
+
 ## Live TUI Testing
 
 - Run `bun run dev:live` from a development worktree to test its TUI against the currently elected `opencode` background server and live sessions.

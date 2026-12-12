@@ -1,3 +1,5 @@
+export const ENTERPRISE_DESKTOP_IDENTITY = Object.freeze({ appId: "com.company.sfmi", name: "CHAI" })
+
 export type EnterpriseModel = {
   id: string
   name: string
