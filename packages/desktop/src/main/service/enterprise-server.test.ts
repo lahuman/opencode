@@ -184,6 +184,20 @@ test("runs authenticated company diagnostics through the private V2 desktop serv
         }>
       }
 
+      // The HTTP server can be ready before the enterprise plugin publishes its models.
+      const deadline = performance.now() + 10_000
+
+      while (true) {
+        const response = await fetch(new URL("/api/model", server.url), { headers })
+        expect(response.status).toBe(200)
+        const catalog = await response.json<{ data: { providerID: string; id: string }[] }>()
+
+        if (catalog.data.some((model) => model.providerID === "company" && model.id === "company-model")) break
+
+        if (performance.now() >= deadline) throw new Error("Timed out waiting for company/company-model")
+        await Bun.sleep(100)
+      }
+
       expect((await diagnostic()).data).toEqual({
         ok: true,
         checks: { basic: "pass", streaming: "pass", toolCall: "pass" },

@@ -23,6 +23,7 @@ import { createStore } from "solid-js/store"
 import { AppBaseProviders, AppInterface } from "@/app"
 import { useLanguage } from "@/runtime/i18n/language"
 import { NewSessionWordmark } from "@/new-session/wordmark"
+import { createWordmarkState, transitionWordmark } from "@/new-session/wordmark-machine"
 import { DialogCompanyProvider, useCompanyProviderSettingsState } from "@/components/dialog-company-provider"
 import { DialogConnectProvider } from "@/providers/connect/dialog"
 import { SettingsProviders } from "@/settings/providers/providers"
@@ -622,18 +623,16 @@ function createHarness(scenario?: string | null) {
     },
     refreshProviders() {
       providerResponses.deferred = true
-      setTimeout(() => {
-        const resolve = globalEvent.resolve
-        globalEvent.resolve = undefined
+      const resolve = globalEvent.resolve
+      globalEvent.resolve = undefined
 
-        if (resolve) {
-          resolve(connectedEvent())
-
-          return
-        }
-
+      if (!resolve) {
         globalEvent.connected = true
-      }, 1_600)
+
+        return
+      }
+
+      resolve(connectedEvent())
     },
     sidecar,
     persistedServers() {
@@ -894,6 +893,9 @@ function SettingsLayoutScenario(props: { harness: Harness; v2?: boolean }) {
 }
 
 function ComposerScenario(props: { harness: Harness; enterprise: boolean; web?: boolean; branding?: boolean }) {
+  const [wordmark, setWordmark] = createSignal(createWordmarkState(false))
+  const [, setLogo] = createSignal<HTMLDivElement>()
+
   const Router: Component<BaseRouterProps> = (routerProps) => (
     <MemoryRouter history={props.harness.history} root={routerProps.root} base={routerProps.base}>
       {routerProps.children}
@@ -913,7 +915,12 @@ function ComposerScenario(props: { harness: Harness; enterprise: boolean; web?: 
           when={!props.branding}
           fallback={
             <>
-              <NewSessionWordmark chai={!props.web} />
+              <NewSessionWordmark
+                chai={!props.web}
+                ref={setLogo}
+                state={wordmark}
+                onEvent={(event) => setWordmark((state) => transitionWordmark(state, event).state)}
+              />
               <BrandingConsumer />
             </>
           }
@@ -958,12 +965,18 @@ function ComposerControls(props: { harness: Harness }) {
       <button
         type="button"
         onClick={() => {
+          const data = global.serverCtx(ServerConnection.key(props.harness.sidecar))?.data
+
+          if (!data) throw new Error("Company sidecar is unavailable")
           props.harness.refreshProviders()
-          const data = global.ensureServerCtx(props.harness.sidecar).data
           const location = { directory: "/repo" }
           data.location.provider.invalidate(location)
           data.location.model.invalidate(location)
-          void Promise.all([data.location.provider.sync(location), data.location.model.sync(location)])
+          void Promise.all([
+            data.location.agent.sync(location),
+            data.location.provider.sync(location),
+            data.location.model.sync(location),
+          ])
         }}
       >
         Refresh providers
