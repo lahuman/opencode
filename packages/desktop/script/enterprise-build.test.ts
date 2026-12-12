@@ -20,11 +20,13 @@ test.each([undefined, "Legacy display name"])(
     const env = {
       ...valid,
       OPENCODE_ENTERPRISE_MODELS: JSON.stringify([
-        { id: "model", baseURL: "https://provider.example/v1", ...(name === undefined ? {} : { name }) },
+        name === undefined ? { id: "model", baseURL: "https://provider.example/v1" } : { id: "model", baseURL: "https://provider.example/v1", name },
       ]),
       OPENCODE_ENTERPRISE_DEFAULT_MODEL_ID: "model",
     }
+
     const profile = parseEnterpriseProfile(env)
+
     if (!profile.enabled) throw new Error("Missing enterprise profile")
     expect(profile.models).toEqual([{ id: "model", name: "model", baseURL: "https://provider.example/v1" }])
     expect(validateEnterpriseBuild(env).models).toEqual(profile.models)
@@ -226,6 +228,7 @@ test("strips inherited signing variables from package children", () => {
   expect(
     Object.keys(env).filter((key) => {
       const upper = key.toUpperCase()
+
       return upper.startsWith("CSC_") || upper.startsWith("WIN_CSC_")
     }),
   ).toEqual([])
@@ -318,6 +321,7 @@ test("rejects non-HTTP, credentialed, and malformed allowed origins with generic
       OPENCODE_ENTERPRISE_ALLOWED_ORIGINS: "https://llm.corp.example, https://name:parser-marker@[/",
     }),
   )
+
   expect(message).toBe("OPENCODE_ENTERPRISE_ALLOWED_ORIGINS must not contain credentials")
   expect(message).not.toContain("parser-marker")
   expect(message).not.toContain("Invalid URL")
@@ -460,11 +464,12 @@ test("rejects deceptive allowed-origin authorities before normalization", () => 
   }
 })
 
-function errorMessage(run: () => unknown) {
+function errorMessage(run: () => void) {
   try {
     run()
   } catch (error) {
     if (error instanceof Error) return error.message
   }
+
   throw new Error("Expected enterprise build validation to fail")
 }

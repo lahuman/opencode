@@ -1,3 +1,4 @@
+import { isObject, isString } from "effect/Predicate"
 import type {
   CredentialReplacement,
   EnterpriseProvider,
@@ -18,6 +19,7 @@ export type CompanyProviderDiagnosticResult = {
 export type CompanyProviderAction = "save" | "clear" | "diagnose" | "delete" | "default" | undefined
 
 export type EnterpriseProviderFormMode = { type: "create" } | { type: "edit"; providerID: string }
+
 export type EnterpriseProviderFormInput = {
   mode: EnterpriseProviderFormMode
   providerID: string
@@ -25,18 +27,22 @@ export type EnterpriseProviderFormInput = {
   models: EnterpriseProviderModel[]
   existingProviderIDs: Set<string>
 }
+
 export type EnterpriseProviderFormResult = {
   providerID: string
   baseURL: string
   models: EnterpriseProviderModel[]
   error?: string
 }
+
 export type ProviderCredentialMode = "preserve" | "replace" | "clear"
+
 export type ProviderCredentialIntent =
   | { mode: "preserve" }
   | { mode: "clear" }
   | { mode: "replace"; credentials: CredentialReplacement; error?: undefined }
   | { mode: "replace"; error: string; credentials?: undefined }
+
 export type EnterpriseDeleteConfirmation =
   | { type: "provider"; providerID: string }
   | { type: "model"; providerID: string; modelID: string }
@@ -51,7 +57,9 @@ export function validateEnterpriseProviderForm(input: EnterpriseProviderFormInpu
   const value = { providerID, baseURL, models }
 
   if (!providerID) return { ...value, error: "Provider ID is required" }
+
   if (!baseURL) return { ...value, error: "Base URL is required" }
+
   if (
     input.mode.type === "create" &&
     [...input.existingProviderIDs].some((id) => id.toLowerCase() === providerID.toLowerCase())
@@ -59,13 +67,18 @@ export function validateEnterpriseProviderForm(input: EnterpriseProviderFormInpu
     return { ...value, error: "Provider ID already exists" }
 
   const url = URL.parse(baseURL)
+
   if (!url || (url.protocol !== "http:" && url.protocol !== "https:"))
     return { ...value, error: "Base URL must use http or https" }
+
   if (url.username || url.password || url.search || url.hash)
     return { ...value, error: "Base URL cannot include credentials, query parameters, or fragments" }
+
   if (models.some((model) => !model.id)) return { ...value, error: "Model ID is required" }
+
   if (new Set(models.map((model) => model.id.toLowerCase())).size !== models.length)
     return { ...value, error: "Model IDs must be unique" }
+
   return value
 }
 
@@ -75,21 +88,20 @@ export function providerCredentialIntent(
   headers: { key: string; value: string }[],
 ): ProviderCredentialIntent {
   if (mode === "preserve") return { mode }
+
   if (mode === "clear") return { mode }
 
   const complete = headers.filter((header) => header.key.trim() || header.value.trim())
+
   if (complete.some((header) => !header.key.trim() || !header.value.trim()))
     return { mode, error: "Secret headers require a name and value" }
   const keys = complete.map((header) => header.key.trim().toLowerCase())
+
   if (new Set(keys).size !== keys.length) return { mode, error: "Secret header names must be unique" }
   const secret = apiKey.trim()
-  return {
-    mode,
-    credentials: {
-      ...(secret ? { apiKey: secret } : {}),
-      headers: Object.fromEntries(complete.map((header) => [header.key.trim(), header.value.trim()])),
-    },
-  }
+  const headersByName = Object.fromEntries(complete.map((header) => [header.key.trim(), header.value.trim()]))
+
+  return { mode, credentials: secret ? { apiKey: secret, headers: headersByName } : { headers: headersByName } }
 }
 
 export async function applyEnterpriseProviderUpdate<T>(input: {
@@ -104,28 +116,34 @@ export async function applyEnterpriseProviderUpdate<T>(input: {
   }) => Promise<T>
   mutate: (value: T) => void
 }) {
-  const updated = await input.updateProvider({
-    providerID: input.providerID,
-    baseURL: input.baseURL,
-    ...(input.credentials.mode === "replace"
-      ? { credentials: input.credentials.credentials }
-      : input.credentials.mode === "clear"
-        ? { clearCredentials: true as const }
-        : {}),
-  })
+  const request = { providerID: input.providerID, baseURL: input.baseURL }
+
+  const update = () => {
+    if (input.credentials.mode === "replace") return input.updateProvider({ ...request, credentials: input.credentials.credentials })
+
+    if (input.credentials.mode === "clear") return input.updateProvider({ ...request, clearCredentials: true })
+
+    return input.updateProvider(request)
+  }
+
+  const updated = await update()
   input.mutate(updated)
+
   return updated
 }
 
-export function enterpriseProviderFailureKey(failure: unknown) {
+export function enterpriseProviderFailureKey(cause: unknown) {
   const code =
-    typeof failure === "object" && failure !== null && "code" in failure && typeof failure.code === "string"
-      ? failure.code
-      : failure instanceof Error
-        ? failure.message
-        : String(failure)
+    isObject(cause) && isString(cause.code)
+      ? cause.code
+      : cause instanceof Error
+        ? cause.message
+        : String(cause)
+
   if (code.includes("restart_failed_recovery_failed")) return "settings.skills.error.recoveryFailed" as const
+
   if (code.includes("restart_failed_rolled_back")) return "settings.skills.error.rolledBack" as const
+
   return "common.requestFailed" as const
 }
 
@@ -136,6 +154,7 @@ export function enterpriseProviderPresentation(
   const model = provider.models.find(
     (item) => catalog.default?.providerID === provider.id && item.id === catalog.default.modelID,
   )
+
   return {
     modelCount: `${provider.models.length} ${provider.models.length === 1 ? "model" : "models"}`,
     credentials: provider.credentials.errorCode
@@ -156,6 +175,7 @@ export function enterpriseDeleteConfirmation(
 ): EnterpriseDeleteConfirmation
 export function enterpriseDeleteConfirmation(type: "provider" | "model", providerID: string, modelID?: string) {
   if (type === "provider") return { type, providerID }
+
   return { type, providerID, modelID: modelID ?? "" }
 }
 
@@ -211,5 +231,6 @@ const providerMessageKeys = {
 } as const
 
 export function enterpriseProviderMessageKey(message: string) {
+  // SAFETY: Unmapped provider messages fall back to the generic failure key.
   return providerMessageKeys[message as keyof typeof providerMessageKeys] ?? "common.requestFailed"
 }

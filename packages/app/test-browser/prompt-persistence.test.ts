@@ -326,7 +326,9 @@ test("passes malformed draft documents through for persistence recovery", async 
 test("keeps browser draft storage available and skips blob cleanup for malformed documents", async () => {
   const deleted: string[] = []
   const documents = eventSource({ result: ["{malformed"] })
+
   const cursor = eventSource({
+    // SAFETY: The fake cursor becomes undefined when its single entry has been consumed.
     result: {
       key: "possibly-referenced",
       delete: () => deleted.push("possibly-referenced"),
@@ -336,26 +338,31 @@ test("keeps browser draft storage available and skips blob cleanup for malformed
       },
     } as { key: string; delete: () => void; continue: () => void } | undefined,
   })
+
   const cleanup = eventSource({
     objectStore(name: string) {
       if (name === "documents") return { getAll: () => documents }
+
       return { openKeyCursor: () => cursor }
     },
   })
+
   const database = {
     transaction(store: string | string[]) {
       if (Array.isArray(store)) return cleanup
       const request = eventSource({ result: undefined })
       queueMicrotask(() => request.dispatch("success"))
+
       return { objectStore: () => ({ get: () => request }) }
     },
   }
+
   const open = eventSource({ result: database })
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "indexedDB")
 
   Object.defineProperty(globalThis, "indexedDB", {
     configurable: true,
-    value: { open: () => open } as unknown as IDBFactory,
+    value: { open: () => open },
   })
 
   try {
@@ -370,16 +377,23 @@ test("keeps browser draft storage available and skips blob cleanup for malformed
     expect(deleted).toEqual([])
   } finally {
     if (descriptor) Object.defineProperty(globalThis, "indexedDB", descriptor)
-    if (!descriptor) delete (globalThis as { indexedDB?: IDBFactory }).indexedDB
+
+    if (!descriptor) {
+      const browser: Partial<Pick<typeof globalThis, "indexedDB">> = globalThis
+      delete browser.indexedDB
+    }
   }
 })
 
 function eventSource<T extends object>(value: T) {
   const listeners = new Map<string, (() => void)[]>()
+
   return Object.assign(value, {
     addEventListener(type: string, listener: () => void) {
       const current = listeners.get(type)
+
       if (current) current.push(listener)
+
       if (!current) listeners.set(type, [listener])
     },
     dispatch(type: string) {

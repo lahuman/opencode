@@ -11,13 +11,16 @@ async function run(mode: "enterprise" | "public") {
     ],
     { stdout: "pipe", stderr: "pipe" },
   )
+
   const [exitCode, stdout, stderr] = await Promise.all([
     child.exited,
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
   ])
+
   expect(stderr).toBe("")
   expect(exitCode).toBe(0)
+
   return { result: JSON.parse(stdout), stdout }
 }
 
@@ -38,6 +41,7 @@ test("enterprise createPlatform rejects renderer egress before IPC or native fet
     ],
     restartCalls: ["relaunch"],
   })
+
   for (const secret of ["open-link-secret", "string-secret", "url-secret", "request-secret", "/Users/private"]) {
     expect(stdout).not.toContain(secret)
   }
@@ -73,6 +77,7 @@ test("real renderer entrypoint creates the policy-enforcing desktop platform", a
     ],
     { stdout: "pipe", stderr: "pipe" },
   )
+
   const [exitCode, stdout, stderr] = await Promise.all([
     child.exited,
     new Response(child.stdout).text(),
@@ -87,6 +92,7 @@ test("real renderer entrypoint creates the policy-enforcing desktop platform", a
     fetchCalls: [{ url: "https://llm.corp.example/v1/models", method: "POST" }],
     failures: ["Enterprise offline policy blocked https://cdn.example", "Enterprise offline policy blocked null"],
   })
+
   for (const secret of [
     "renderer-index-open-secret",
     "renderer-index-string-secret",
@@ -94,6 +100,7 @@ test("real renderer entrypoint creates the policy-enforcing desktop platform", a
   ]) {
     expect(stdout).not.toContain(secret)
   }
+
   expect(stdout).not.toContain("/Users/private")
 })
 
@@ -109,6 +116,7 @@ test("ordinary desktop renderer uses the CHAI document title", async () => {
     ],
     { stdout: "pipe", stderr: "pipe" },
   )
+
   const [exitCode, stdout, stderr] = await Promise.all([
     child.exited,
     new Response(child.stdout).text(),

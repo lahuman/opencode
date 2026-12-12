@@ -45,11 +45,13 @@ const DIAGNOSTIC_SUCCESS = {
   ok: true,
   checks: { basic: "pass", streaming: "pass", toolCall: "pass" },
 } as const
+
 const DIAGNOSTIC_FAILURE = {
   ok: false,
   checks: { basic: "fail", streaming: "skipped", toolCall: "skipped" },
   failure: { kind: "connection", message: "Install the Company TLS CA certificate and try again." },
 } as const
+
 const GUIDE_MARKDOWN = [
   "# CHAI AI 사용 가이드",
   "",
@@ -70,13 +72,17 @@ type RequestRecord = {
   query: string
   body?: unknown
 }
+
 type CredentialInput = {
   providerID: string
   hasApiKey: boolean
   headerNames: string[]
 }
+
 type ProviderUpdateInput = CredentialInput & { baseURL: string; clearCredentials: boolean }
+
 type CredentialMode = "restart" | "no-restart" | "error" | "recovery" | "pending"
+
 type DiagnosticOutcome = "success" | "failure" | "network-error"
 
 function createHarness(scenario?: string | null) {
@@ -86,43 +92,77 @@ function createHarness(scenario?: string | null) {
     displayName: "Company sidecar",
     http: { url: "http://127.0.0.1:5199" },
   }
+
   const remote: ServerConnection.Http = {
     type: "http",
     displayName: "Persisted remote",
     http: { url: "https://remote.example.test" },
   }
+
   const stores = new Map<string, Map<string, string>>([
     [
       "opencode.global.dat",
       new Map([["server", JSON.stringify({ list: [remote], projects: {}, lastProject: {}, recentlyClosed: {} })]]),
     ],
   ])
-  const [observations, setObservations] = createStore({
-    requests: [] as RequestRecord[],
-    storageWrites: [] as Array<{ name: string; key: string; value: string | null }>,
-    credentialInputs: [] as CredentialInput[],
-    providerUpdateInputs: [] as ProviderUpdateInput[],
-    standaloneCredentialInputs: [] as CredentialInput[],
-    credentialStatusInputs: [] as string[],
-    credentialClearInputs: [] as string[],
+
+  type Observations = {
+    requests: RequestRecord[]
+    storageWrites: Array<{ name: string; key: string; value: string | null }>
+    credentialInputs: CredentialInput[]
+    providerUpdateInputs: ProviderUpdateInput[]
+    standaloneCredentialInputs: CredentialInput[]
+    credentialStatusInputs: string[]
+    credentialClearInputs: string[]
+    credentialCatalogCalls: number
+    defaultWrites: Array<ServerConnection.Key | null>
+    restartSnapshots: string[][]
+    externalLinks: string[]
+  }
+
+  const [observations, setObservations] = createStore<Observations>({
+    requests: [],
+    storageWrites: [],
+    credentialInputs: [],
+    providerUpdateInputs: [],
+    standaloneCredentialInputs: [],
+    credentialStatusInputs: [],
+    credentialClearInputs: [],
     credentialCatalogCalls: 0,
-    defaultWrites: [] as Array<ServerConnection.Key | null>,
-    restartSnapshots: [] as string[][],
-    externalLinks: [] as string[],
+    defaultWrites: [],
+    restartSnapshots: [],
+    externalLinks: [],
   })
+
   const [diagnosticPending, setDiagnosticPending] = createSignal(false)
   const [credentialPending, setCredentialPending] = createSignal(false)
   const [providerPending, setProviderPending] = createSignal(0)
-  const providerResponses = {
+
+  type ProviderResponses = {
+    deferred: boolean
+    empty: boolean
+    pending: Array<(response: Response) => void>
+  }
+
+  const providerResponses: ProviderResponses = {
     deferred: false,
     empty: false,
-    pending: [] as Array<(response: Response) => void>,
+    pending: [],
   }
-  const behavior = {
-    credentialMode: "restart" as CredentialMode,
-    diagnosticOutcome: "success" as DiagnosticOutcome,
+
+  type Behavior = {
+    credentialMode: CredentialMode
+    diagnosticOutcome: DiagnosticOutcome
   }
-  const catalogState: { value: EnterpriseProviderCatalogView } = {
+
+  const behavior: Behavior = {
+    credentialMode: "restart",
+    diagnosticOutcome: "success",
+  }
+
+  type CatalogState = { value: EnterpriseProviderCatalogView }
+
+  const catalogState: CatalogState = {
     value: scenario?.startsWith("settings")
       ? {
           schemaVersion: 1,
@@ -138,18 +178,27 @@ function createHarness(scenario?: string | null) {
         }
       : { schemaVersion: 1, providers: [] },
   }
-  const diagnostic = { resolve: undefined as ((value: unknown) => void) | undefined }
-  const credential = { resolve: undefined as (() => void) | undefined }
-  const globalEvent = {
-    resolve: undefined as ((response: Response) => void) | undefined,
+
+  type Diagnostic = typeof DIAGNOSTIC_SUCCESS | typeof DIAGNOSTIC_FAILURE
+
+  type Pending<T> = { resolve?: (value: T) => void }
+
+  const diagnostic: Pending<Diagnostic> = {}
+  const credential: Pending<void> = {}
+
+  type EventState = Pending<Response> & { connected: boolean }
+
+  const globalEvent: EventState = {
     connected: false,
   }
+
   const history = createMemoryHistory()
   history.set({
     value: scenario?.startsWith("composer") ? "/new-session?draftId=company-composer" : "/",
     scroll: false,
     replace: true,
   })
+
   if (scenario?.startsWith("composer")) {
     stores.set(
       "opencode.window.company-llm-enterprise-fixture.dat",
@@ -172,6 +221,7 @@ function createHarness(scenario?: string | null) {
   const storage = (name = "default.dat") => {
     const values = stores.get(name) ?? new Map<string, string>()
     stores.set(name, values)
+
     return {
       getItem: async (key: string) => values.get(key) ?? null,
       setItem: async (key: string, value: string) => {
@@ -195,9 +245,11 @@ function createHarness(scenario?: string | null) {
 
   const credentialTransition = async () => {
     if (behavior.credentialMode === "error") throw new Error("secure storage failed")
+
     if (behavior.credentialMode === "recovery") {
       throw Object.assign(new Error("restart_failed_recovery_failed"), { code: "restart_failed_recovery_failed" })
     }
+
     if (behavior.credentialMode !== "pending") return
     await new Promise<void>((resolve) => {
       credential.resolve = resolve
@@ -207,8 +259,9 @@ function createHarness(scenario?: string | null) {
     setCredentialPending(false)
   }
 
-  const json = (value: unknown) =>
+  const json = <T,>(value: T) =>
     new Response(JSON.stringify(value), { status: 200, headers: { "content-type": "application/json" } })
+
   const connectedEvent = () =>
     new Response(
       `data: ${JSON.stringify({
@@ -219,19 +272,20 @@ function createHarness(scenario?: string | null) {
       })}\n\n`,
       { status: 200, headers: { "content-type": "text/event-stream" } },
     )
+
+  // SAFETY: The browser fixture uses only the callable fetch interface, without Bun extensions.
   const fetch = (async (source: RequestInfo | URL, init?: RequestInit) => {
     const request = source instanceof Request ? source : new Request(source, init)
     const url = new URL(request.url)
+
     const body =
       request.method === "GET"
         ? undefined
         : await request
             .clone()
             .json()
-            .then(
-              (value) => value as unknown,
-              () => undefined,
-            )
+            .catch(() => undefined)
+
     setObservations("requests", observations.requests.length, {
       origin: url.origin,
       host: url.host,
@@ -242,23 +296,29 @@ function createHarness(scenario?: string | null) {
     })
 
     const location = { directory: url.searchParams.get("location[directory]") ?? "/repo" }
-    const response = (data: unknown) => json({ location, data })
+    const response = <T,>(data: T) => json({ location, data })
+
     if (url.pathname === "/api/info")
       return json({ version: "2.0.30", pid: 1, urls: [sidecar.http.url], paths: { tmp: "/tmp" } })
+
     if (url.pathname === "/api/location")
       return json({ ...location, project: { id: "proj_fixture", directory: "/repo", canonical: "/repo" } })
+
     if (url.pathname === "/api/provider" || url.pathname === "/api/model") {
       if (scenario === "composer-enterprise-empty" && providerResponses.empty) return response([])
+
       if (scenario === "composer-enterprise-empty" && providerResponses.deferred) {
         return new Promise<Response>((resolve) => {
           providerResponses.pending.push(resolve)
           setProviderPending(providerResponses.pending.length)
         })
       }
+
       const providers =
         scenario === "composer-enterprise-empty"
           ? [{ id: "company-llm", name: "Company LLM", models: [{ id: "company-code", name: "Company Code" }] }]
           : catalogState.value.providers
+
       return response(
         url.pathname === "/api/provider"
           ? providers.map((provider) => ({
@@ -273,6 +333,7 @@ function createHarness(scenario?: string | null) {
             ),
       )
     }
+
     if (url.pathname === "/api/agent")
       return response(
         ["build", "plan"].map((name) => ({
@@ -288,6 +349,7 @@ function createHarness(scenario?: string | null) {
           },
         })),
       )
+
     if (url.pathname === "/api/config")
       return json([
         {
@@ -301,8 +363,11 @@ function createHarness(scenario?: string | null) {
           },
         },
       ])
+
     if (url.pathname === "/api/session/active") return json({})
+
     if (url.pathname === "/api/project" || url.pathname === "/api/worktree") return json([])
+
     if (
       [
         "/api/session",
@@ -316,34 +381,47 @@ function createHarness(scenario?: string | null) {
       ].includes(url.pathname)
     )
       return response([])
+
     if (url.pathname === "/api/vcs") return response(null)
+
     if (/^\/api\/provider\/[^/]+\/diagnose$/.test(url.pathname)) {
       if (behavior.diagnosticOutcome === "network-error") throw new Error("transport failure with private detail")
-      const value = await new Promise<unknown>((resolve) => {
+
+      const value = await new Promise<Diagnostic>((resolve) => {
         diagnostic.resolve = resolve
         setDiagnosticPending(true)
       })
+
       diagnostic.resolve = undefined
       setDiagnosticPending(false)
+
       return response(value)
     }
+
     if (url.pathname === "/api/event") {
       if (globalEvent.connected) {
         globalEvent.connected = false
+
         return connectedEvent()
       }
+
       return new Promise<Response>((resolve, reject) => {
         globalEvent.resolve = resolve
         const abort = () => reject(new DOMException("Aborted", "AbortError"))
+
         if (request.signal.aborted) {
           abort()
+
           return
         }
+
         request.signal.addEventListener("abort", abort, { once: true })
       })
     }
+
     return json({})
   }) as typeof globalThis.fetch
+
   globalThis.fetch = fetch
 
   const inputValue = (label: string) =>
@@ -374,6 +452,7 @@ function createHarness(scenario?: string | null) {
     enterprise: {
       async providerCatalog() {
         setObservations("credentialCatalogCalls", (value) => value + 1)
+
         return structuredClone(catalogState.value)
       },
       async createProvider(input) {
@@ -385,6 +464,7 @@ function createHarness(scenario?: string | null) {
             headerNames: Object.keys(input.credentials?.headers ?? {}),
           },
         })
+
         return this.providerCatalog()
       },
       async updateProvider(input) {
@@ -395,6 +475,7 @@ function createHarness(scenario?: string | null) {
           headerNames: Object.keys(input.credentials?.headers ?? {}),
           clearCredentials: Boolean(input.clearCredentials),
         })
+
         if (input.credentials || input.clearCredentials) {
           setObservations("credentialInputs", observations.credentialInputs.length, {
             providerID: input.providerID,
@@ -403,44 +484,47 @@ function createHarness(scenario?: string | null) {
           })
           await credentialTransition()
         }
+
         catalogState.value.providers = catalogState.value.providers.map((provider) =>
           provider.id === input.providerID
             ? {
                 ...provider,
                 baseURL: input.baseURL,
-                ...(input.credentials || input.clearCredentials
-                  ? {
-                      credentials: {
+                credentials: input.credentials || input.clearCredentials ? {
                         configured: Boolean(
                           input.credentials?.apiKey || Object.keys(input.credentials?.headers ?? {}).length,
                         ),
                         headerNames: Object.keys(input.credentials?.headers ?? {}),
-                      },
-                    }
-                  : {}),
+                      } : provider.credentials,
               }
             : provider,
         )
+
         return this.providerCatalog()
       },
       async deleteProvider(providerID) {
         catalogState.value.providers = catalogState.value.providers.filter((provider) => provider.id !== providerID)
+
         if (catalogState.value.default?.providerID === providerID) {
           const provider = catalogState.value.providers.find((item) => item.models.length)
           catalogState.value.default = provider
             ? { providerID: provider.id, modelID: provider.models[0].id }
             : undefined
         }
+
         return this.providerCatalog()
       },
       async createModel(input) {
         const provider = catalogState.value.providers.find((item) => item.id === input.providerID)
         provider?.models.push({ ...input.model })
+
         return this.providerCatalog()
       },
       async deleteModel(input) {
         const provider = catalogState.value.providers.find((item) => item.id === input.providerID)
+
         if (provider) provider.models = provider.models.filter((model) => model.id !== input.modelID)
+
         if (
           catalogState.value.default?.providerID === input.providerID &&
           catalogState.value.default.modelID === input.modelID
@@ -453,10 +537,12 @@ function createHarness(scenario?: string | null) {
               ? { providerID: other.id, modelID: other.models[0].id }
               : undefined
         }
+
         return this.providerCatalog()
       },
       async setDefaultModel(input) {
         catalogState.value.default = { ...input }
+
         return this.providerCatalog()
       },
       async replaceProviderCredentials(input) {
@@ -472,18 +558,22 @@ function createHarness(scenario?: string | null) {
         })
         await credentialTransition()
         const provider = catalogState.value.providers.find((item) => item.id === input.providerID)
+
         if (provider)
           provider.credentials = {
             configured: Boolean(input.credentials.apiKey || Object.keys(input.credentials.headers).length),
             headerNames: Object.keys(input.credentials.headers),
           }
+
         return this.providerCatalog()
       },
       async clearProviderCredentials(providerID) {
         setObservations("credentialClearInputs", observations.credentialClearInputs.length, providerID)
         await credentialTransition()
         const provider = catalogState.value.providers.find((item) => item.id === providerID)
+
         if (provider) provider.credentials = { configured: false, headerNames: [] }
+
         return this.providerCatalog()
       },
       async readGuide() {
@@ -535,10 +625,13 @@ function createHarness(scenario?: string | null) {
       setTimeout(() => {
         const resolve = globalEvent.resolve
         globalEvent.resolve = undefined
+
         if (resolve) {
           resolve(connectedEvent())
+
           return
         }
+
         globalEvent.connected = true
       }, 1_600)
     },
@@ -546,7 +639,10 @@ function createHarness(scenario?: string | null) {
     persistedServers() {
       observations.storageWrites.length
       const value = stores.get("opencode.global.dat")?.get("server")
+
       if (!value) return []
+
+      // SAFETY: This fixture reads its own persisted server list and treats a missing list as empty.
       return (JSON.parse(value) as { list?: unknown[] }).list ?? []
     },
   }
@@ -616,6 +712,7 @@ function Observations(props: { harness: Harness }) {
 function HealthConsumer(props: { harness: Harness }) {
   const servers = useServers()
   const server = useServer()
+
   return (
     <>
       <output data-testid="server-list">{servers.list.map((conn) => ServerConnection.key(conn)).join(",")}</output>
@@ -645,6 +742,7 @@ function ControllerScenario(props: { harness: Harness }) {
 function OpenDialog(props: { component: () => JSX.Element }) {
   const dialog = useDialog()
   onMount(() => void dialog.show(props.component))
+
   return null
 }
 
@@ -724,6 +822,7 @@ function GuideScenario(props: { harness: Harness }) {
 function GuideMenu() {
   const command = useCommand()
   const platform = usePlatform()
+
   return (
     <div class="fixed left-2 top-2">
       <WindowsAppMenu command={command} platform={platform} />
@@ -744,6 +843,7 @@ function CompanyGuideTree(props: ParentProps<{ harness: Harness; platform?: Plat
 
 function ErrorScenario(props: { harness: Harness; enterprise: boolean }) {
   const platform = props.enterprise ? props.harness.platform : { ...props.harness.platform, enterprise: undefined }
+
   return (
     <>
       <PlatformProvider value={platform}>
@@ -762,6 +862,7 @@ function TopLevelFailure(): JSX.Element {
 
 function SettingsDiagnosticConsumer() {
   const company = useCompanyProviderSettingsState()
+
   return (
     <>
       <button type="button" disabled={company.checking()} onClick={company.testConnection}>
@@ -798,11 +899,13 @@ function ComposerScenario(props: { harness: Harness; enterprise: boolean; web?: 
       {routerProps.children}
     </MemoryRouter>
   )
+
   const platform = props.web
     ? { ...props.harness.platform, platform: "web" as const, os: undefined, windowID: undefined, enterprise: undefined }
     : props.enterprise
       ? props.harness.platform
       : { ...props.harness.platform, enterprise: undefined }
+
   return (
     <PlatformProvider value={platform}>
       <AppBaseProviders locale="en">
@@ -832,6 +935,7 @@ function ComposerScenario(props: { harness: Harness; enterprise: boolean; web?: 
 
 function BrandingConsumer() {
   const language = useLanguage()
+
   return (
     <div style={{ position: "fixed", bottom: "24px", left: "8px", "z-index": 10000, "font-size": "10px" }}>
       <output data-testid="app-brand">{language.t("desktop.menu.app")}</output>
@@ -848,6 +952,7 @@ function BrandingConsumer() {
 
 function ComposerControls(props: { harness: Harness }) {
   const global = useGlobal()
+
   return (
     <div style={{ position: "fixed", bottom: "2px", right: "2px", "z-index": 10000 }}>
       <button
@@ -872,12 +977,16 @@ function ComposerControls(props: { harness: Harness }) {
 
 function SessionTransportScenario() {
   const endpoint = new URLSearchParams(window.location.search).get("endpoint")
+
   if (!endpoint) throw new Error("Missing HTTP test endpoint")
+
   const transport = createServerTransport({
     http: { url: "http://127.0.0.1:1" },
     resolve: async () => ({ url: endpoint }),
   })
+
   const [result, setResult] = createSignal("")
+
   const create = async () => {
     try {
       const created = await transport.api.session.create({
@@ -886,12 +995,14 @@ function SessionTransportScenario() {
         model: { providerID: "company", id: "company-code" },
         location: { directory: "C:/Projects/offline" },
       })
+
       const loaded = await transport.api.session.get({ sessionID: created.id })
       setResult(loaded.id)
     } catch (error) {
       setResult(String(error))
     }
   }
+
   return (
     <>
       <button type="button" onClick={create}>
@@ -904,8 +1015,10 @@ function SessionTransportScenario() {
 
 function Fixture() {
   const scenario = new URLSearchParams(window.location.search).get("scenario")
+
   if (scenario === "session-transport") return <SessionTransportScenario />
   const harness = createHarness(scenario)
+
   return (
     <Switch fallback={<p>Unknown scenario</p>}>
       <Match when={scenario === "server"}>
@@ -958,7 +1071,9 @@ function Fixture() {
 }
 
 const root = document.getElementById("root")
+
 if (!root) throw new Error("Missing fixture root")
+
 render(
   () => (
     <ErrorBoundary fallback={(error) => <pre data-testid="fixture-error">{String(error)}</pre>}>

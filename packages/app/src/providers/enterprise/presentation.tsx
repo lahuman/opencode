@@ -7,6 +7,7 @@ export function EnterpriseDialog(
   props: ComponentProps<typeof Dialog> & { title: JSX.Element; description?: JSX.Element },
 ) {
   const [local, rest] = splitProps(props, ["title", "description", "children"])
+
   return (
     <Dialog {...rest}>
       <DialogHeader>
@@ -25,6 +26,7 @@ export function EnterpriseField(
   },
 ) {
   const [local, rest] = splitProps(props, ["label", "hideLabel", "onChange"])
+
   return (
     <Field>
       <Field.Label classList={{ "sr-only": local.hideLabel }}>{local.label}</Field.Label>

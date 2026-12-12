@@ -1,6 +1,7 @@
 import type { DesktopNativeKey } from "@/runtime/i18n/desktop-native"
 
 export type DesktopMenuPlatform = "macos" | "windows"
+
 export type DesktopMenuEdition = "public" | "enterprise"
 
 export type DesktopMenuAction =
@@ -309,10 +310,14 @@ export const DESKTOP_MENU: DesktopMenu[] = [
 ]
 
 export function desktopMenuForEdition(edition: DesktopMenuEdition) {
-  return DESKTOP_MENU.filter((menu) => !menu.edition || menu.edition === edition).map((menu) => ({
-    ...menu,
-    items: menu.items?.filter((item) => !item.edition || item.edition === edition),
-  }))
+  return DESKTOP_MENU.flatMap((menu) => {
+    if (menu.edition && menu.edition !== edition) return []
+
+    return [{
+      ...menu,
+      items: menu.items?.filter((item) => !item.edition || item.edition === edition),
+    }]
+  })
 }
 
 export function desktopMenuVisible(item: { platforms?: DesktopMenuPlatform[] }, platform: DesktopMenuPlatform) {

@@ -11,8 +11,10 @@ const createConfig = await loadPublicConfig()
 async function loadPublicConfig() {
   const previous = process.env.OPENCODE_ENTERPRISE
   process.env.OPENCODE_ENTERPRISE = "0"
+
   try {
     const configuration = await import("./electron.vite.config")
+
     return configuration.default
   } finally {
     if (previous === undefined) delete process.env.OPENCODE_ENTERPRISE
@@ -189,14 +191,15 @@ function evaluateConfig(env: Record<string, string | undefined> = {}) {
       },
     },
   )
+
   const stdout = new TextDecoder().decode(result.stdout)
-  return {
-    exitCode: result.exitCode,
-    stderr: new TextDecoder().decode(result.stderr),
-    ...(stdout
-      ? { defines: JSON.parse(stdout) as Record<"main" | "renderer", Record<string, string>> }
-      : {}),
-  }
+  const output = { exitCode: result.exitCode, stderr: new TextDecoder().decode(result.stderr) }
+
+  if (!stdout) return output
+  // SAFETY: The fixture prints only the main and renderer define maps as JSON.
+  const defines = JSON.parse(stdout) as Record<"main" | "renderer", Record<string, string>>
+
+  return { ...output, defines }
 }
 
 describe("enterprise Vite configuration", () => {

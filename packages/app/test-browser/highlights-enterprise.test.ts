@@ -5,6 +5,7 @@ test("mounted HighlightsProvider enforces enterprise short circuit and preserves
     [process.execPath, "--conditions=browser", "run", `${import.meta.dir}/fixtures/highlights-provider-entrypoint.ts`],
     { stdout: "pipe", stderr: "pipe" },
   )
+
   const [exitCode, stdout, stderr] = await Promise.all([
     child.exited,
     new Response(child.stdout).text(),

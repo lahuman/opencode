@@ -1,19 +1,26 @@
+import { isString, isFunction } from "effect/Predicate"
 import { createRequire } from "node:module"
 import path from "node:path"
 
 const require = createRequire(import.meta.url)
+
 const resultPrefix = "OPENCODE_TEST_RESULT:"
+
 const electronBuilder = require.resolve("electron-builder")
+
 const loaderPath = require.resolve("app-builder-lib/out/util/config/config", {
   paths: [path.dirname(electronBuilder)],
 })
+
 const loader = require(loaderPath)
+
 const projectDir = path.resolve(import.meta.dir, "..")
+
 const config = await loader.getConfig(projectDir, "electron-builder.config.ts", null)
 
 const extraResources = Array.isArray(config.extraResources)
   ? config.extraResources.map((resource: string | { from?: string; to?: string }) =>
-      typeof resource === "string" ? resource : { from: resource.from, to: resource.to },
+      isString(resource) ? resource : { from: resource.from, to: resource.to },
     )
   : []
 
@@ -25,11 +32,11 @@ process.stdout.write(
     protocols: config.protocols,
     publish: config.publish,
     winTarget: config.win?.target,
-    ordinarySignFunction: typeof config.win?.signtoolOptions?.sign === "function",
+    ordinarySignFunction: isFunction(config.win?.signtoolOptions?.sign),
     standardCSC: config.win?.signtoolOptions === undefined,
     nsis: config.nsis,
     cscLink: config.cscLink,
-    beforePack: typeof config.beforePack === "function",
+    beforePack: isFunction(config.beforePack),
     extraResources,
     desktopName: config.extraMetadata?.desktopName,
     linuxExecutableName: config.linux?.executableName,

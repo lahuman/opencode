@@ -23,10 +23,12 @@ if (acquireApplicationLock()) {
   // module graph evaluates on the same thread Chromium needs to finish initialising.
   void app.whenReady().then(async () => {
     marks.ready = Date.now()
+
     if (ENTERPRISE_ENABLED) {
       const { enterpriseDesktop } = await import("./lifecycle/enterprise")
       await enterpriseDesktop()
     }
+
     registerStorageSnapshotHandler()
     createEarlyWindow()
     marks.window = Date.now()

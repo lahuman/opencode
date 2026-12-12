@@ -5,6 +5,7 @@ import type { Platform } from "@/runtime/platform/platform"
 
 const Markdown = lazy(async () => {
   const { Markdown } = await import("@opencode/session-ui/markdown")
+
   return { default: Markdown }
 })
 
@@ -35,12 +36,14 @@ export function createCompanyGuideCommand(input: {
   reportFailure: () => void
 }): CommandOption | undefined {
   if (!input.enterprise) return
+
   return {
     ...companyGuideCommand,
     title: input.title,
     category: input.category,
     onSelect: async (_source, _input, origin) => {
       const guide = await input.enterprise?.readGuide().catch(() => undefined)
+
       if (!guide) return input.reportFailure()
       input.open(guide, origin)
     },
@@ -50,6 +53,7 @@ export function createCompanyGuideCommand(input: {
 export function restoreCompanyGuideFocus(origin?: HTMLElement) {
   requestAnimationFrame(() => {
     if (!origin?.isConnected) return
+
     if (origin.matches(":disabled, [aria-disabled='true']")) return
     origin.focus()
   })

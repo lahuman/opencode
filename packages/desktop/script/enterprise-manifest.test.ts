@@ -10,6 +10,7 @@ test("keeps the generated CHAI guide and manifest version aligned", async () => 
   const root = resolve(import.meta.dir, "..")
   const file = join(root, "resources/enterprise/company-guide.md")
   const guide = Bun.file(file)
+
   const manifest = await generateEnterpriseManifest({
     appVersion: "1.2.3",
     output: fixture.output,
@@ -33,6 +34,7 @@ test("keeps the generated CHAI guide and manifest version aligned", async () => 
 
 test("generates the packaged manifest from validated enterprise build inputs", async () => {
   await using fixture = await manifestFixture()
+
   const manifest = await generateEnterpriseManifest({
     appVersion: "1.2.3",
     output: fixture.output,
@@ -61,6 +63,7 @@ test("generates the packaged manifest from validated enterprise build inputs", a
 
 test("generates an empty Enterprise model manifest", async () => {
   await using fixture = await manifestFixture()
+
   const manifest = await generateEnterpriseManifest({
     appVersion: "1.2.3",
     output: fixture.output,
@@ -119,6 +122,7 @@ test("prepares a manifest only for enterprise builds", async () => {
 
 async function manifestFixture() {
   const root = await mkdtemp(join(tmpdir(), "enterprise-manifest-build-"))
+
   const resources = {
     "opencode.jsonc": join(root, "opencode.jsonc"),
     "company-guide.md": join(root, "company-guide.md"),
@@ -128,6 +132,7 @@ async function manifestFixture() {
     "ripgrep/LICENSE-MIT": join(root, "ripgrep/LICENSE-MIT"),
     "ripgrep/UNLICENSE": join(root, "ripgrep/UNLICENSE"),
   }
+
   await Bun.write(join(root, "ripgrep", ".keep"), "")
   await Promise.all([
     Bun.write(resources["opencode.jsonc"], "{}"),
@@ -138,6 +143,7 @@ async function manifestFixture() {
     Bun.write(resources["ripgrep/LICENSE-MIT"], "MIT license"),
     Bun.write(resources["ripgrep/UNLICENSE"], "Unlicense"),
   ])
+
   return {
     resources,
     output: join(root, "enterprise-manifest.json"),

@@ -8,12 +8,16 @@ export function SettingsCompanyProvider() {
   const dialog = useDialog()
   const language = useLanguage()
   const company = useCompanyProviderSettingsState()
+
   const providerCount = () =>
     language.plural("enterprise.provider.count", company.providers().length)
+
   const defaultPair = () => {
     const provider = company.defaultProvider()
     const model = company.defaultModel()
+
     if (!provider || !model) return language.t("enterprise.provider.copy.noDefault")
+
     return `${provider.id} / ${model.id}`
   }
 

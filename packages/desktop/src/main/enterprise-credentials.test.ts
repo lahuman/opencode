@@ -16,12 +16,14 @@ describe("enterprise credential store", () => {
     const dir = await mkdtemp(join(tmpdir(), "enterprise-credentials-"))
     dirs.push(dir)
     const file = join(dir, "credentials.bin")
+
     const store = createEnterpriseCredentialStore({
       file,
       encryptionAvailable: () => true,
       encrypt: (value) => Buffer.from(value.split("").reverse().join(""), "utf8"),
       decrypt: (value) => value.toString("utf8").split("").reverse().join(""),
     })
+
     const credentials: EnterpriseProviderCredentials = {
       schemaVersion: 3,
       providers: { "company-llm": { apiKey: "provider-secret", headers: { Authorization: "provider-header" } } },
@@ -56,6 +58,7 @@ describe("enterprise credential store", () => {
     const dir = await mkdtemp(join(tmpdir(), "enterprise-credentials-"))
     dirs.push(dir)
     const file = join(dir, "credentials.bin")
+
     const store = createEnterpriseCredentialStore({
       file,
       modelIDs: ["code", "reasoning"],
@@ -92,6 +95,7 @@ describe("enterprise credential store", () => {
     dirs.push(dir)
     const file = join(dir, "credentials.bin")
     await writeFile(file, JSON.stringify({ apiKey: "legacy-secret", headers: { Authorization: "legacy-header" } }))
+
     const store = createEnterpriseCredentialStore({
       file,
       modelIDs: ["code", "reasoning"],
@@ -112,6 +116,7 @@ describe("enterprise credential store", () => {
     dirs.push(dir)
     const file = join(dir, "credentials.bin")
     await writeFile(file, JSON.stringify({ headers: {} }))
+
     const store = createEnterpriseCredentialStore({
       file,
       modelIDs: ["code"],
@@ -128,6 +133,7 @@ describe("enterprise credential store", () => {
   test("credential handlers update and clear only the selected model", async () => {
     const dir = await mkdtemp(join(tmpdir(), "enterprise-credentials-"))
     dirs.push(dir)
+
     const store = createEnterpriseCredentialStore({
       file: join(dir, "credentials.bin"),
       modelIDs: ["code", "reasoning"],
@@ -136,6 +142,7 @@ describe("enterprise credential store", () => {
       encrypt: Buffer.from,
       decrypt: (value) => value.toString("utf8"),
     })
+
     const handlers = createEnterpriseCredentialHandlers(true, store)
 
     await handlers.set({ modelID: "code", apiKey: "code-secret" })
@@ -156,6 +163,7 @@ describe("enterprise credential store", () => {
   test("credential handlers expose a non-secret authoritative model catalog", async () => {
     const dir = await mkdtemp(join(tmpdir(), "enterprise-credentials-"))
     dirs.push(dir)
+
     const store = createEnterpriseCredentialStore({
       file: join(dir, "credentials.bin"),
       modelIDs: ["code", "reasoning"],
@@ -164,12 +172,14 @@ describe("enterprise credential store", () => {
       encrypt: Buffer.from,
       decrypt: (value) => value.toString("utf8"),
     })
+
     await store.setAll({
       schemaVersion: 2,
       models: {
         code: { apiKey: "code-secret", headers: { Authorization: "code-header-secret" } },
       },
     })
+
     const handlers = createEnterpriseCredentialHandlers(true, store, {
       defaultModelID: "reasoning",
       models: [
@@ -205,6 +215,7 @@ describe("enterprise credential store", () => {
     const dir = await mkdtemp(join(tmpdir(), "enterprise-credentials-"))
     dirs.push(dir)
     const file = join(dir, "credentials.bin")
+
     const store = createEnterpriseCredentialStore({
       file,
       encryptionAvailable: () => true,
@@ -224,11 +235,13 @@ describe("enterprise credential store", () => {
     dirs.push(dir)
     const file = join(dir, "credentials.bin")
     const encrypted: string[] = []
+
     const store = createEnterpriseCredentialStore({
       file,
       encryptionAvailable: () => false,
       encrypt: (value) => {
         encrypted.push(value)
+
         return Buffer.from(value)
       },
       decrypt: (value) => value.toString("utf8"),
@@ -243,6 +256,7 @@ describe("enterprise credential store", () => {
   test("propagates filesystem read failures other than a missing file", async () => {
     const dir = await mkdtemp(join(tmpdir(), "enterprise-credentials-"))
     dirs.push(dir)
+
     const store = createEnterpriseCredentialStore({
       file: dir,
       encryptionAvailable: () => true,
@@ -258,6 +272,7 @@ describe("enterprise credential store", () => {
     dirs.push(dir)
     const file = join(dir, "credentials.bin")
     await Bun.write(file, "corrupt")
+
     const store = createEnterpriseCredentialStore({
       file,
       encryptionAvailable: () => true,
@@ -277,6 +292,7 @@ describe("enterprise credential store", () => {
     const file = join(dir, "credentials.bin")
     await Bun.write(file, "encrypted")
     const decrypted = ["not json", "null", "[]", JSON.stringify({ apiKey: 123, headers: ["secret-header"] })]
+
     const store = createEnterpriseCredentialStore({
       file,
       encryptionAvailable: () => true,
@@ -293,6 +309,7 @@ describe("enterprise credential store", () => {
     dirs.push(dir)
     const file = join(dir, "credentials.bin")
     await Bun.write(file, "encrypted")
+
     const store = createEnterpriseCredentialStore({
       file,
       encryptionAvailable: () => true,
@@ -307,12 +324,14 @@ describe("enterprise credential store", () => {
     const dir = await mkdtemp(join(tmpdir(), "enterprise-credentials-"))
     dirs.push(dir)
     const file = join(dir, "credentials.bin")
+
     const values = [
       { schemaVersion: 3, models: {} },
       { schemaVersion: 2, models: [] },
       { schemaVersion: 2, models: { code: { apiKey: 123, headers: {} } } },
       { schemaVersion: 2, models: { code: { headers: { Authorization: false } } } },
     ]
+
     const store = createEnterpriseCredentialStore({
       file,
       modelIDs: ["code"],
@@ -339,10 +358,12 @@ describe("enterprise credential store", () => {
     const entered = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
     const writes: Buffer[] = []
+
     const credentials = [
       { apiKey: "first", headers: { token: "first-header" } },
       { apiKey: "second", headers: { token: "second-header" } },
     ]
+
     const store = createEnterpriseCredentialStore({
       file,
       encryptionAvailable: () => true,
@@ -350,10 +371,12 @@ describe("enterprise credential store", () => {
       decrypt: (value) => value.toString("utf8").split("").reverse().join(""),
       write: async (path, value) => {
         writes.push(value)
+
         if (writes.length === 1) {
           entered.resolve()
           await release.promise
         }
+
         await writeFile(path, value, { mode: 0o600 })
       },
     })
@@ -378,6 +401,7 @@ describe("enterprise credential store", () => {
     const dir = await mkdtemp(join(tmpdir(), "enterprise-credentials-"))
     dirs.push(dir)
     const file = join(dir, "credentials.bin")
+
     const store = createEnterpriseCredentialStore({
       file,
       encryptionAvailable: () => true,
@@ -397,6 +421,7 @@ describe("enterprise credential store", () => {
     dirs.push(dir)
     const file = join(dir, "credentials.bin")
     await mkdir(file)
+
     const store = createEnterpriseCredentialStore({
       file,
       encryptionAvailable: () => true,
@@ -416,6 +441,7 @@ describe("enterprise credential store", () => {
     const dir = await mkdtemp(join(tmpdir(), "enterprise-credentials-"))
     dirs.push(dir)
     const file = join(dir, "credentials.bin")
+
     const store = createEnterpriseCredentialStore({
       file,
       encryptionAvailable: () => true,
@@ -435,12 +461,14 @@ describe("enterprise credential store", () => {
     const dir = await mkdtemp(join(tmpdir(), "enterprise-credentials-"))
     dirs.push(dir)
     const file = join(dir, "credentials.bin")
+
     const store = createEnterpriseCredentialStore({
       file,
       encryptionAvailable: () => true,
       encrypt: Buffer.from,
       decrypt: (value) => value.toString("utf8"),
     })
+
     const handlers = createEnterpriseCredentialHandlers(true, store)
     await store.set({ apiKey: "original-key", headers: { "X-Original": "original-header" } })
 
@@ -479,36 +507,41 @@ describe("enterprise credential store", () => {
     let decryptions = 0
     let writes = 0
     let updates = 0
+
     const store = createEnterpriseCredentialStore({
       file,
       encryptionAvailable: () => true,
       encrypt: Buffer.from,
       decrypt: (value) => {
         decryptions++
+
         if (decryptions === 2) secondStaleRead.resolve()
+
         return value.toString("utf8")
       },
       write: async (path, value) => {
         writes++
+
         if (writes === 1) {
           writeEntered.resolve()
           await releaseWrite.promise
         }
+
         await writeFile(path, value, { mode: 0o600 })
       },
     })
+
     const trackedStore = {
       ...store,
       updateAll: (transform: (current: EnterpriseCredentials) => EnterpriseCredentials) => {
         updates++
+
         if (updates === 2) secondAtomicUpdate.resolve()
-        return (
-          store as typeof store & {
-            updateAll: (transform: (current: EnterpriseCredentials) => EnterpriseCredentials) => Promise<void>
-          }
-        ).updateAll(transform)
+
+        return store.updateAll(transform)
       },
     }
+
     const handlers = createEnterpriseCredentialHandlers(true, trackedStore)
 
     const apiKeyUpdate = handlers.set({ apiKey: "replacement-key" })
@@ -531,6 +564,7 @@ describe("enterprise credential store", () => {
     const file = join(dir, "credentials.bin")
     const writeEntered = Promise.withResolvers<void>()
     const releaseWrite = Promise.withResolvers<void>()
+
     const store = createEnterpriseCredentialStore({
       file,
       encryptionAvailable: () => true,
@@ -542,6 +576,7 @@ describe("enterprise credential store", () => {
         await writeFile(path, value, { mode: 0o600 })
       },
     })
+
     const handlers = createEnterpriseCredentialHandlers(true, store)
 
     const update = handlers.set({ apiKey: "secret-key" })
@@ -559,12 +594,14 @@ describe("enterprise credential store", () => {
     const dir = await mkdtemp(join(tmpdir(), "enterprise-credentials-"))
     dirs.push(dir)
     const file = join(dir, "credentials.bin")
+
     const store = createEnterpriseCredentialStore({
       file,
       encryptionAvailable: () => true,
       encrypt: Buffer.from,
       decrypt: (value) => value.toString("utf8"),
     })
+
     const handlers = createEnterpriseCredentialHandlers(true, store)
     await store.set({ apiKey: "secret-key", headers: { Authorization: "secret-header" } })
 
@@ -580,12 +617,14 @@ describe("enterprise credential store", () => {
     const dir = await mkdtemp(join(tmpdir(), "enterprise-credentials-"))
     dirs.push(dir)
     const file = join(dir, "credentials.bin")
+
     const store = createEnterpriseCredentialStore({
       file,
       encryptionAvailable: () => true,
       encrypt: Buffer.from,
       decrypt: (value) => value.toString("utf8"),
     })
+
     const handlers = createEnterpriseCredentialHandlers(false, store)
 
     expect(await handlers.status()).toEqual({ configured: false })

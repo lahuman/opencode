@@ -1,3 +1,4 @@
+import type { Schema } from "effect"
 import { mock } from "bun:test"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -13,9 +14,13 @@ Object.assign(process.env, {
   OPENCODE_ENTERPRISE_GUIDE_VERSION: "test",
   OPENCODE_ENTERPRISE_CATALOG_VERSION: "test",
 })
+
 const directory = await mkdtemp(join(tmpdir(), "enterprise-ipc-"))
+
 const path = join(directory, "guide.md")
+
 await writeFile(path, "# Registered guide\n")
+
 const catalog = {
   schemaVersion: 1 as const,
   default: { providerID: "company", modelID: "company-code" },
@@ -28,10 +33,12 @@ const catalog = {
     },
   ],
 }
+
 const credentials = {
   schemaVersion: 3 as const,
   providers: { company: { headers: { Authorization: "private-ipc-secret" } } },
 }
+
 const providers = createEnterpriseProviderRuntime({
   catalog: { read: async () => catalog, write: async () => undefined },
   credentials: {
@@ -41,6 +48,7 @@ const providers = createEnterpriseProviderRuntime({
   },
   restart: async () => undefined,
 })
+
 const api = {
   ...providers,
   readGuide: () => readEnterpriseGuide({ enabled: true, path, version: "2026.08" }),
@@ -51,7 +59,15 @@ const api = {
   setSkillPackEnabled: async () => [],
   openSkillPackSource: async () => undefined,
 }
-let invoke: ((event: unknown, method: unknown, args: unknown) => unknown) | undefined
+
+type Frame = { url: string }
+
+type Sender = { sender: { mainFrame: Frame }; senderFrame?: Frame }
+
+type Invoke = (event: Sender, method: string, args: Schema.Json[]) => Promise<Schema.Json>
+
+let invoke: Invoke | undefined
+
 mock.module("electron", () => ({
   default: { app: { isPackaged: true } },
   app: { isPackaged: true },
@@ -62,24 +78,33 @@ mock.module("electron", () => ({
     },
   },
 }))
+
 mock.module("../src/main/lifecycle/enterprise", () => ({ enterpriseDesktop: async () => ({ api }) }))
+
 try {
   const { registerEnterpriseHandlers } = await import("../src/main/ipc-handlers/enterprise")
   await registerEnterpriseHandlers()
+
   if (!invoke) throw new Error("Enterprise IPC was not registered")
+
   const sender = (url: string) => {
     const frame = { url }
+
     return { sender: { mainFrame: frame }, senderFrame: frame }
   }
+
   const trusted = sender("oc://renderer/index.html")
-  const failure = async (event: unknown, method: string, args: unknown) => {
+
+  const failure = async (event: Sender, method: string, args: Schema.Json[]) => {
     try {
       await invoke!(event, method, args)
+
       return "accepted"
     } catch (error) {
       return error instanceof Error ? error.message : String(error)
     }
   }
+
   const failures = [
     await failure({ sender: trusted.sender }, "readGuide", []),
     await failure(sender("https://public.example"), "readGuide", []),
@@ -92,6 +117,7 @@ try {
       { providerID: "company", credentials: { apiKey: "", headers: { Authorization: 123 } } },
     ]),
   ]
+
   process.stdout.write(
     JSON.stringify({
       providerCatalog: await invoke(trusted, "providerCatalog", []),

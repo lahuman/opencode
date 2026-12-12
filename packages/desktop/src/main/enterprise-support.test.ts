@@ -17,6 +17,7 @@ describe("enterprise support bundle", () => {
     const redacted = redactEnterpriseSupportText(text, ["FAKE_ENV_VALUE_14f15d"])
 
     expect(redacted).toContain("E_TIMEOUT")
+
     for (const secret of ["FAKE_API", "FAKE_AUTH", "FAKE_PROMPT", "FAKE_RESPONSE", "FAKE_SOURCE", "FAKE_BODY", "FAKE_TOKEN"])
       expect(redacted).not.toContain(secret)
     expect(redacted).not.toContain("FAKE_ENV_VALUE_14f15d")

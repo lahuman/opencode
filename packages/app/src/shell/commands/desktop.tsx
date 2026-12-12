@@ -27,6 +27,7 @@ export function DesktopCommands() {
         category: language.t("command.category.settings"),
         onSelect: () => void platform.exportDebugLogs?.(),
       })
+
     const guide = createCompanyGuideCommand({
       enterprise: platform.enterprise,
       title: language.t("enterprise.guide.title"),
@@ -38,6 +39,7 @@ export function DesktopCommands() {
         ),
       reportFailure: () => showToast({ title: language.t("common.requestFailed") }),
     })
+
     if (guide) commands.push(guide)
 
     return commands

@@ -15,6 +15,7 @@ export const SMOOTH_SCROLLING_ENABLED_KEY = "smoothScrollingEnabled"
 export const BACKGROUND_COLOR_KEY = "backgroundColor"
 
 export const WINDOW_IDS_KEY = "windowIds"
+
 export const ENTERPRISE_SKILL_PACKS_KEY = "enterpriseSkillPacks"
 
 export const BUNDLED_CLI_VERSION_KEY = "bundledCliVersion"

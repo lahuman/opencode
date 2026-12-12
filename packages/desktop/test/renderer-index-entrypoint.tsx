@@ -3,7 +3,9 @@ import "../../app/test-browser/solid-jsx"
 import { mock } from "bun:test"
 
 const mode = process.argv[2] ?? "enterprise"
+
 const enterprise = mode === "enterprise"
+
 Object.assign(process.env, {
   OPENCODE_ENTERPRISE: enterprise ? "1" : "0",
   OPENCODE_ENTERPRISE_MODELS: JSON.stringify([
@@ -14,8 +16,11 @@ Object.assign(process.env, {
   OPENCODE_ENTERPRISE_GUIDE_VERSION: "chai-1",
   OPENCODE_ENTERPRISE_CATALOG_VERSION: "catalog-1",
 })
+
 Object.defineProperty(navigator, "userAgent", { value: "Linux", configurable: true })
+
 document.title = "OpenCode"
+
 document.body.innerHTML = '<div id="root"></div>'
 
 type CapturedPlatform = {
@@ -24,7 +29,9 @@ type CapturedPlatform = {
 }
 
 const providedPlatform = Promise.withResolvers<CapturedPlatform>()
+
 const openLinkCalls: string[] = []
+
 const fetchCalls: Array<{ url: string; method: string }> = []
 
 mock.module("@opencode/app/desktop", () => ({
@@ -40,6 +47,7 @@ mock.module("@opencode/app/desktop", () => ({
   normalizeLocale: (value: string) => value,
   PlatformProvider: (props: { value: CapturedPlatform; children?: unknown }) => {
     providedPlatform.resolve(props.value)
+
     return props.children
   },
   ServerConnection: {
@@ -53,16 +61,22 @@ mock.module("@opencode/app/desktop", () => ({
   useTabs: () => ({}),
   useWindowTabActivity: () => () => undefined,
 }))
+
 mock.module("@opencode/ui/logo", () => ({ Splash: () => document.createElement("span") }))
+
 mock.module("@opencode/ui/theme/context", () => ({
   useTheme: () => ({ mode: () => "light", themeId: () => "oc-2" }),
 }))
+
 mock.module("@sentry/solid", () => ({ init() {} }))
+
 mock.module("@solidjs/router", () => ({
   createMemoryHistory: () => ({ listen: () => () => undefined, set() {} }),
   MemoryRouter: (props: { children?: unknown }) => props.children,
 }))
+
 mock.module("../src/renderer/onboarding", () => ({ DesktopFirstLaunchOnboarding: () => null }))
+
 mock.module("../src/renderer/styles.css", () => ({}))
 
 const api = {
@@ -106,7 +120,9 @@ const api = {
   storeLength: async () => 0,
   updater: { subscribe: async () => undefined },
 }
+
 mock.module("../src/renderer/api", () => ({ api }))
+
 Object.assign(window, { electron: { enterprise: enterprise ? api.enterprise : undefined } })
 
 const nativeFetch: typeof fetch = (input, init) => {
@@ -114,15 +130,19 @@ const nativeFetch: typeof fetch = (input, init) => {
     url: input instanceof Request ? input.url : String(input),
     method: input instanceof Request ? input.method : (init?.method ?? "GET"),
   })
+
   return Promise.resolve(new Response(null, { status: 204 }))
 }
+
 Object.defineProperty(globalThis, "fetch", { value: nativeFetch, configurable: true, writable: true })
 
 await import("../src/renderer/index")
+
 const timeout = setTimeout(
   () => providedPlatform.reject(new Error("real renderer entrypoint did not provide a desktop platform")),
   1_000,
 )
+
 const platform = await providedPlatform.promise.finally(() => clearTimeout(timeout))
 
 if (!enterprise) {
@@ -131,19 +151,24 @@ if (!enterprise) {
 }
 
 platform.openExternal("https://opencode.ai/docs?token=renderer-index-open-secret")
+
 platform.openExternal("https://llm.corp.example/docs")
 
 const rendererFetch = platform.fetch
+
 if (!rendererFetch) throw new Error("desktop platform fetch is unavailable")
+
 const failures = await Promise.all(
   [
     rendererFetch("https://cdn.example/data.json?token=renderer-index-string-secret"),
     rendererFetch(new Request("file:///Users/private/credential?token=renderer-index-request-secret")),
   ].map((promise) =>
-    promise.then(() => null).catch((error: unknown) => (error instanceof Error ? error.message : String(error))),
+    promise.then(() => null).catch((cause: unknown) => (cause instanceof Error ? cause.message : String(cause))),
   ),
 )
+
 await rendererFetch(new Request("https://llm.corp.example/v1/models", { method: "POST" }))
 
 console.log(JSON.stringify({ documentTitle: document.title, openLinkCalls, fetchCalls, failures }))
+
 process.exit(0)

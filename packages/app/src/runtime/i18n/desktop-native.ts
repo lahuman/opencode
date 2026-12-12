@@ -1,6 +1,7 @@
 import { desktopBrandTemplate } from "./desktop-branding"
 
 export { desktopBrandTemplate } from "./desktop-branding"
+
 import { flow, Option, Schema } from "effect"
 
 export const DESKTOP_NATIVE_LOCALES = [
@@ -353,6 +354,7 @@ export function createDesktopNativeBundle(
 ): DesktopNativeBundle {
   return {
     locale,
+    // SAFETY: The map visits every desktop message key exactly once and returns translated strings.
     messages: Object.fromEntries(
       DESKTOP_NATIVE_KEYS.map((key) => [key, desktopBrandTemplate(key, translate(key))]),
     ) as DesktopNativeMessages,

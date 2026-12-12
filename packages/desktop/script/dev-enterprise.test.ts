@@ -20,6 +20,7 @@ test("validates, prepares the enterprise manifest, and starts desktop developmen
   const events: string[] = []
   const preparations: ManifestInput[] = []
   const calls: { command: string[]; env: Record<string, string | undefined> }[] = []
+
   const code = await runEnterpriseDev({
     env: valid,
     async prepareRipgrep() {
@@ -33,6 +34,7 @@ test("validates, prepares the enterprise manifest, and starts desktop developmen
     spawn(command, options) {
       events.push("spawn")
       calls.push({ command, env: options.env })
+
       return { exited: Promise.resolve(0) }
     },
   })
@@ -79,6 +81,7 @@ test("does not start desktop development when the enterprise profile is incomple
       },
       spawn() {
         spawned = true
+
         return { exited: Promise.resolve(0) }
       },
     }),
@@ -100,6 +103,7 @@ test("propagates manifest preparation failures without starting desktop developm
       },
       spawn() {
         spawned = true
+
         return { exited: Promise.resolve(0) }
       },
     }),

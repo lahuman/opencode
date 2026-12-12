@@ -7,6 +7,7 @@ import { BlobWriter, TextReader, ZipWriter } from "@zip.js/zip.js"
 import { prepareEnterpriseRipgrep } from "./prepare-enterprise-ripgrep"
 
 const roots: string[] = []
+
 const archiveRoot = "ripgrep-15.1.0-x86_64-pc-windows-msvc"
 
 afterEach(async () => {
@@ -21,6 +22,7 @@ test("does not download ripgrep for a general desktop build", async () => {
     output,
     fetch: async () => {
       requests++
+
       return new Response()
     },
   })
@@ -30,12 +32,14 @@ test("does not download ripgrep for a general desktop build", async () => {
 
 test("downloads a verified archive and extracts only the executable and license files", async () => {
   const output = await temporaryOutput()
+
   const archive = await zip({
     [`${archiveRoot}/rg.exe`]: "executable",
     [`${archiveRoot}/LICENSE-MIT`]: "MIT license",
     [`${archiveRoot}/UNLICENSE`]: "Unlicense",
     [`${archiveRoot}/README.md`]: "not extracted",
   })
+
   await prepareEnterpriseRipgrep({
     env: { OPENCODE_ENTERPRISE: "1" },
     output,
@@ -64,11 +68,13 @@ test("rejects an archive with the wrong checksum", async () => {
 
 test("rejects a zip with an unexpected root or missing license", async () => {
   const output = await temporaryOutput()
+
   const archive = await zip({
     ["unexpected/rg.exe"]: "executable",
     [`${archiveRoot}/LICENSE-MIT`]: "MIT license",
     [`${archiveRoot}/UNLICENSE`]: "Unlicense",
   })
+
   await expect(
     prepareEnterpriseRipgrep({
       env: { OPENCODE_ENTERPRISE: "1" },
@@ -81,12 +87,14 @@ test("rejects a zip with an unexpected root or missing license", async () => {
 
 test("rejects an archive entry that escapes the expected release root", async () => {
   const output = await temporaryOutput()
+
   const archive = await zip({
     [`${archiveRoot}/rg.exe`]: "executable",
     [`${archiveRoot}/LICENSE-MIT`]: "MIT license",
     [`${archiveRoot}/UNLICENSE`]: "Unlicense",
     ["outside.txt"]: "outside",
   })
+
   await expect(
     prepareEnterpriseRipgrep({
       env: { OPENCODE_ENTERPRISE: "1" },
@@ -108,20 +116,26 @@ test("reports a failed download without exposing request details", async () => {
 })
 
 test("sanitizes a failed download cause before preserving it", async () => {
+  class RequestError extends Error {
+    readonly _tag = "RequestError"
+    readonly request = { headers: { "proxy-authorization": "secret-marker" } }
+  }
+
   const error = await prepareEnterpriseRipgrep({
     env: { OPENCODE_ENTERPRISE: "1" },
     output: await temporaryOutput(),
     fetch: async () =>
-      Promise.reject({
-        _tag: "RequestError",
-        request: { headers: { "proxy-authorization": "secret-marker" } },
-      }),
+      Promise.reject(new RequestError()),
   }).catch((cause: unknown) => cause)
+
   expect(error).toBeInstanceOf(Error)
+
   if (!(error instanceof Error)) throw new Error("Expected download error")
   expect(error.message).toBe("Failed to download enterprise ripgrep: RequestError")
   expect(error.cause).toBeInstanceOf(Error)
-  expect((error.cause as Error).message).toBe("RequestError")
+
+  if (!(error.cause instanceof Error)) throw new Error("Expected sanitized cause")
+  expect(error.cause.message).toBe("RequestError")
   expect(`${error.message} ${String(error.cause)}`).not.toContain("secret-marker")
 })
 
@@ -130,6 +144,7 @@ test("sanitizes response body failures while retaining actionable diagnostics", 
     env: { OPENCODE_ENTERPRISE: "1" },
     output: await temporaryOutput(),
     fetch: async () =>
+      // SAFETY: Only the response status and failing body reader are consumed during this download.
       ({
         ok: true,
         status: 200,
@@ -141,7 +156,9 @@ test("sanitizes response body failures while retaining actionable diagnostics", 
           ),
       }) as Response,
   }).catch((cause: unknown) => cause)
+
   expect(error).toBeInstanceOf(Error)
+
   if (!(error instanceof Error)) throw new Error("Expected download error")
   expect(error.message).toContain("socket reset")
   expect(error.cause).toBeInstanceOf(Error)
@@ -152,6 +169,7 @@ test("sanitizes response body failures while retaining actionable diagnostics", 
 async function temporaryOutput() {
   const root = await mkdtemp(path.join(tmpdir(), "enterprise-ripgrep-"))
   roots.push(root)
+
   return path.join(root, "ripgrep")
 }
 
@@ -161,6 +179,7 @@ async function zip(files: Record<string, string>) {
     await previous
     await writer.add(name, new TextReader(value), { extendedTimestamp: false })
   }, Promise.resolve())
+
   return new Uint8Array(await (await writer.close()).arrayBuffer())
 }
 

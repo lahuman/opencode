@@ -5,6 +5,7 @@ import { generateEnterpriseManifest } from "./enterprise-manifest"
 import { prepareEnterpriseRipgrep } from "./prepare-enterprise-ripgrep"
 
 type Env = Record<string, string | undefined>
+
 type Spawn = (
   command: string[],
   options: {
@@ -15,8 +16,10 @@ type Spawn = (
     stderr: "inherit"
   },
 ) => { exited: Promise<number> }
-type Prepare = (input: Parameters<typeof generateEnterpriseManifest>[0]) => Promise<unknown>
-type PrepareRipgrep = (input: Parameters<typeof prepareEnterpriseRipgrep>[0]) => Promise<unknown>
+
+type Prepare = (input: Parameters<typeof generateEnterpriseManifest>[0]) => Promise<void>
+
+type PrepareRipgrep = (input: Parameters<typeof prepareEnterpriseRipgrep>[0]) => Promise<void>
 
 export async function runEnterpriseDev(input: {
   env: Env
@@ -45,6 +48,7 @@ export async function runEnterpriseDev(input: {
       "ripgrep/UNLICENSE": path.join(root, "resources", "enterprise", "ripgrep", "UNLICENSE"),
     },
   })
+
   return input.spawn(["bun", "run", "dev"], {
     cwd: root,
     env,
@@ -59,5 +63,6 @@ if (import.meta.main) {
     env: process.env,
     spawn: (command, options) => Bun.spawn(command, options),
   })
+
   if (code !== 0) process.exit(code)
 }

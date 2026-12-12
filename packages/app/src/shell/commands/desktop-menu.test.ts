@@ -28,6 +28,7 @@ describe("desktop menu", () => {
 
   test("provides translated labels for role-backed entries", () => {
     const windowMenu = DESKTOP_MENU.find((menu) => menu.role === "windowMenu")
+
     const roleItems = DESKTOP_MENU.flatMap((menu) => menu.items ?? []).filter(
       (item) => item.type === "item" && item.role && item.labelKey,
     )

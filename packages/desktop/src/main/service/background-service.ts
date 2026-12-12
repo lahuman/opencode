@@ -34,6 +34,7 @@ export const layer = Layer.effect(
     const context = yield* Effect.context<FileSystem.FileSystem | Path.Path | DesktopCli.Service>()
     const lifecycle = yield* ApplicationLifecycle.Service
     const shutdown = yield* Shutdown.Service
+
     if (ENTERPRISE_ENABLED) {
       const { enterpriseDesktop } = yield* Effect.promise(() => import("../lifecycle/enterprise"))
       const enterprise = yield* Effect.promise(enterpriseDesktop)
@@ -86,13 +87,16 @@ const probe = Effect.fn("BackgroundService.probe")(function* () {
 
 const ensure = Effect.fn("BackgroundService.ensure")(function* (mode: BackgroundServiceMachine.ConnectMode) {
   const runFork = Effect.runForkWith(yield* Effect.context<FileSystem.FileSystem | Path.Path>())
+
   if (ENTERPRISE_ENABLED) {
     const desktopCli = yield* DesktopCli.Service
     const cli = yield* desktopCli.resolve
     const { enterpriseDesktop } = yield* Effect.promise(() => import("../lifecycle/enterprise"))
     const enterprise = yield* Effect.promise(enterpriseDesktop)
+
     return yield* Effect.promise(() => enterprise.connect(cli.command))
   }
+
   const setup = yield* prepare(mode)
 
   const run = (version = setup.version) =>

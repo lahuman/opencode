@@ -16,17 +16,22 @@ export function createEnterpriseCredentialRuntime(input: {
   restart: () => Promise<void>
 }) {
   let mutations: Promise<unknown> = Promise.resolve()
+
   const enqueue = <T>(operation: () => Promise<T>) => {
     const result = mutations.then(operation)
     mutations = result.catch(() => undefined)
+
     return result
   }
-  const mutate = (operation: () => Promise<unknown>) =>
+
+  const mutate = <T>(operation: () => Promise<T>) =>
     enqueue(async () => {
       const previous = await input.read()
       await operation()
+
       try {
         await input.restart()
+
         return { restartRequired: false as const }
       } catch {
         try {
@@ -35,6 +40,7 @@ export function createEnterpriseCredentialRuntime(input: {
         } catch {
           throw new EnterpriseCredentialRuntimeError("restart_failed_recovery_failed")
         }
+
         throw new EnterpriseCredentialRuntimeError("restart_failed_rolled_back")
       }
     })

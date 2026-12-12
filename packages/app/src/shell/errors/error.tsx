@@ -433,6 +433,7 @@ const ErrorPageContent: Component<ErrorPageProps> = (props) => {
       ?.stateBackups()
       .then((backups) => setStore("backups", backups))
       .catch(() => undefined)
+
     if (platform.enterprise) return
     void import("@sentry/solid")
       .then(({ captureException, isEnabled }) => {

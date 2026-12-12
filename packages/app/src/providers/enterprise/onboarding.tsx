@@ -11,6 +11,7 @@ export function EnterpriseOnboarding() {
   const platform = usePlatform()
   const language = useLanguage()
   const dialog = useDialog()
+
   const [state, setState, , ready] = persisted(
     Persist.global("enterprise.onboarding"),
     Schema.Struct({ dismissed: Schema.mutableKey(Schema.Boolean) }),
@@ -49,6 +50,7 @@ export function EnterpriseOnboarding() {
 function OnboardingGuide() {
   const language = useLanguage()
   const sections = ["analysis", "implementation", "verification"] as const
+
   return (
     <EnterpriseDialog title={language.t("enterprise.onboarding.drawer.header")} size="large">
       <div class="flex flex-col gap-4 text-14-regular text-text-strong">

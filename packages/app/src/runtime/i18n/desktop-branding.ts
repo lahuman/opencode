@@ -16,5 +16,6 @@ const appMessages = new Set([
 
 export function desktopBrandTemplate(key: string, template: string) {
   if (!key.startsWith("desktop.") && !appMessages.has(key)) return template
+
   return template.replace(/OpenCode|OPENCODE/g, "CHAI")
 }

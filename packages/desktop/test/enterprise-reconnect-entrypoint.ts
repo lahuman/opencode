@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 const directory = await mkdtemp(join(tmpdir(), "enterprise-reconnect-"))
+
 Object.assign(process.env, {
   OPENCODE_ENTERPRISE: "1",
   OPENCODE_ENTERPRISE_MODELS: "[]",
@@ -15,6 +16,7 @@ Object.assign(process.env, {
   XDG_CONFIG_HOME: join(directory, "legacy-config"),
   XDG_STATE_HOME: join(directory, "legacy-state"),
 })
+
 mock.module("electron", () => ({
   app: { isPackaged: false, getPath: () => directory, getVersion: () => "2.0.30" },
   safeStorage: {
@@ -24,18 +26,27 @@ mock.module("electron", () => ({
   },
   shell: {},
 }))
+
 mock.module("../src/main/enterprise-preflight", () => ({ runEnterprisePreflight: async () => undefined }))
+
 mock.module("../src/main/native/logging", () => ({ setEnterpriseLogSecrets: () => {} }))
+
 mock.module("../src/main/storage/store", () => ({ getStore: () => ({ get: () => undefined }) }))
 
 const { enterpriseDesktop } = await import("../src/main/lifecycle/enterprise")
+
 const enterprise = await enterpriseDesktop()
+
 const command = [process.execPath, join(import.meta.dir, "enterprise-reconnect-server.ts")]
+
 const read = async (server: { url: string; password: string }) => {
   const response = await fetch(server.url, { headers: { Authorization: `Basic ${btoa(`opencode:${server.password}`)}` } })
+
   if (!response.ok) throw new Error("Private test server authentication failed")
+
   return response.json()
 }
+
 try {
   const initial = await Promise.all([enterprise.connect(command), enterprise.connect(command)])
   await enterprise.api.createProvider({

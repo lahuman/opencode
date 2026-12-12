@@ -12,6 +12,7 @@ export async function generateEnterpriseManifest(input: {
   resources: EnterpriseManifestResources
 }) {
   const profile = validateEnterpriseBuild(input.env)
+
   const manifest = await createEnterpriseManifest({
     appVersion: input.appVersion,
     profile: {
@@ -24,12 +25,15 @@ export async function generateEnterpriseManifest(input: {
     },
     resources: input.resources,
   })
+
   await writeEnterpriseManifest(input.output, manifest)
+
   return manifest
 }
 
 export async function prepareEnterpriseManifest(input: Parameters<typeof generateEnterpriseManifest>[0]) {
   if (input.env.OPENCODE_ENTERPRISE !== "1") return
+
   return generateEnterpriseManifest(input)
 }
 

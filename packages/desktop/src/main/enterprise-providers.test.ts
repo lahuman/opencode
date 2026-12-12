@@ -7,6 +7,7 @@ import { createEnterpriseProviderStore, validateEnterpriseProviderCatalog } from
 
 test("reads legacy names without changing IDs and persists only IDs", async () => {
   const dir = await mkdtemp(join(tmpdir(), "enterprise-provider-ids-"))
+
   try {
     const file = join(dir, "providers.json")
     await writeFile(
@@ -29,6 +30,7 @@ test("reads legacy names without changing IDs and persists only IDs", async () =
       default: { providerID: "provider", modelID: "model" },
       providers: [{ id: "provider", baseURL: "https://provider.example/v1", models: [{ id: "model" }] }],
     })
+
     if (!catalog) throw new Error("Missing catalog")
     await store.write(catalog)
     expect(JSON.parse(await readFile(file, "utf8"))).toEqual(catalog)
@@ -55,8 +57,10 @@ test("rejects invalid URLs and dangling defaults", () => {
 
 test("seeds one provider per packaged legacy model", async () => {
   const dir = await mkdtemp(join(tmpdir(), "enterprise-providers-"))
+
   try {
     const store = createEnterpriseProviderStore({ file: join(dir, "providers.json") })
+
     const initialized = await store.initialize(
       {
         defaultModelID: "code",
@@ -100,6 +104,7 @@ test("seeds one provider per packaged legacy model", async () => {
 
 test("assigns company-llm to a non-first legacy default without changing model identity", async () => {
   const dir = await mkdtemp(join(tmpdir(), "enterprise-providers-"))
+
   try {
     const initialized = await createEnterpriseProviderStore({ file: join(dir, "providers.json") }).initialize(
       {
@@ -152,8 +157,10 @@ test("assigns company-llm to a non-first legacy default without changing model i
 
 test("re-derives provider credentials when catalog initialization is retried after a legacy migration", async () => {
   const dir = await mkdtemp(join(tmpdir(), "enterprise-providers-"))
+
   try {
     const store = createEnterpriseProviderStore({ file: join(dir, "providers.json") })
+
     const profile = {
       defaultModelID: "code",
       models: [
@@ -161,6 +168,7 @@ test("re-derives provider credentials when catalog initialization is retried aft
         { id: "reasoning", baseURL: "https://reasoning.example/v1" },
       ],
     }
+
     const legacy = {
       schemaVersion: 2 as const,
       models: {
@@ -241,6 +249,7 @@ test("allows empty catalogs and normalizes provider URLs", () => {
 
 test("seeds an empty catalog for a new user with no packaged models", async () => {
   const dir = await mkdtemp(join(tmpdir(), "enterprise-providers-"))
+
   try {
     const store = createEnterpriseProviderStore({ file: join(dir, "providers.json") })
 
@@ -255,8 +264,10 @@ test("seeds an empty catalog for a new user with no packaged models", async () =
 
 test("preserves an existing user catalog when packaged models are empty", async () => {
   const dir = await mkdtemp(join(tmpdir(), "enterprise-providers-"))
+
   try {
     const store = createEnterpriseProviderStore({ file: join(dir, "providers.json") })
+
     const existing = {
       schemaVersion: 1 as const,
       default: { providerID: "existing", modelID: "model" },
@@ -268,6 +279,7 @@ test("preserves an existing user catalog when packaged models are empty", async 
         },
       ],
     }
+
     await store.write(existing)
 
     expect((await store.initialize({ models: [], defaultModelID: "" })).catalog).toEqual(existing)
@@ -278,9 +290,11 @@ test("preserves an existing user catalog when packaged models are empty", async 
 
 test("preserves an existing catalog and cleans up temp files after failed writes", async () => {
   const dir = await mkdtemp(join(tmpdir(), "enterprise-providers-"))
+
   try {
     const file = join(dir, "providers.json")
     const store = createEnterpriseProviderStore({ file })
+
     const catalog = {
       schemaVersion: 1 as const,
       default: { providerID: "existing", modelID: "model" },
@@ -292,6 +306,7 @@ test("preserves an existing catalog and cleans up temp files after failed writes
         },
       ],
     }
+
     await store.write(catalog)
 
     expect(
@@ -315,6 +330,7 @@ test("preserves an existing catalog and cleans up temp files after failed writes
 
 test("uses stable provider ID suffixes during migration", async () => {
   const dir = await mkdtemp(join(tmpdir(), "enterprise-providers-"))
+
   try {
     const initialized = await createEnterpriseProviderStore({ file: join(dir, "providers.json") }).initialize(
       {

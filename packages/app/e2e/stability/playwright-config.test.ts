@@ -17,6 +17,7 @@ test("production benchmark discovery excludes the separate stability suite", () 
       stderr: "pipe",
     },
   )
+
   const output = `${new TextDecoder().decode(result.stdout)}${new TextDecoder().decode(result.stderr)}`
 
   expect(result.exitCode).toBe(0)

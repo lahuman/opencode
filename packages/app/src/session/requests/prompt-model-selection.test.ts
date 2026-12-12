@@ -61,6 +61,7 @@ test("resolves all five model priorities after readiness", () => {
   const recent = { providerID: "recent", modelID: "recent" }
   const fallback = { providerID: "fallback", modelID: "first" }
   const valid = (model: ModelKey) => model.providerID !== "deleted"
+
   const recover = (candidates: Array<ModelKey | undefined>) =>
     resolveModelRecovery({ ready: true, previous: deleted, candidates, valid })?.next
 
@@ -83,6 +84,7 @@ test("emits exactly one New Session notice across prompt recovery and later loca
   const next = { providerID: "remaining", modelID: "code" }
   const valid = (model: ModelKey) => model.providerID === "remaining"
   const recovery = resolveModelRecovery({ ready: true, previous, candidates: [previous, next], valid })
+
   const notices = [
     recovery && modelRecoveryNoticeOwner(undefined) === "prompt",
     recovery && modelRecoveryNoticeOwner(undefined) === "local",
@@ -100,12 +102,14 @@ test("emits exactly one New Session notice across prompt recovery and later loca
 test("assigns exactly one existing-session recovery notice to Local", () => {
   const previous = { providerID: "deleted", modelID: "old" }
   const next = { providerID: "remaining", modelID: "code" }
+
   const recovery = resolveModelRecovery({
     ready: true,
     previous,
     candidates: [previous, next],
     valid: (model) => model.providerID === "remaining",
   })
+
   const notices = [
     recovery && modelRecoveryNoticeOwner("ses_existing") === "local",
     recovery && modelRecoveryNoticeOwner("ses_existing") === "prompt",

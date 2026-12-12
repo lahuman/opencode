@@ -58,9 +58,11 @@ export function configureApplication() {
     app.commandLine.appendSwitch("enable-precise-memory-info")
 
   const testRoot = createTestRoot()
+
   const customUserData = !ENTERPRISE_ENABLED && debugBuild(build) && !testRoot
     ? process.env.OPENCODE_DESKTOP_USER_DATA
     : undefined
+
   app.setPath(
     "userData",
     testRoot

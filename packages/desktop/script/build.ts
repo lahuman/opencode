@@ -40,6 +40,7 @@ if (process.env.OPENCODE_ENTERPRISE === "1") {
       "ripgrep/UNLICENSE": path.join(resources, "ripgrep", "UNLICENSE"),
     },
   })
+
   const child = Bun.spawn(
     [process.env.BUN ?? "bun", "script/build.ts", "--skip-install", "--skip-web-ui", "--outdir=.cache/enterprise-cli"],
     {
@@ -53,6 +54,7 @@ if (process.env.OPENCODE_ENTERPRISE === "1") {
       stderr: "inherit",
     },
   )
+
   if ((await child.exited) !== 0) throw new Error("Enterprise CLI build failed")
   await copyBuiltCliToResources(path.resolve(dir, "../cli/.cache/enterprise-cli"))
 }

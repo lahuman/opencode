@@ -7,10 +7,12 @@ export function createDialogFocusManager(input: {
   active(): DialogFocusTarget | undefined
   schedule(run: () => void): void
 }) {
-  const state: {
+  type FocusState = {
     generation: number
     target?: DialogFocusTarget
-  } = { generation: 0 }
+  }
+
+  const state: FocusState = { generation: 0 }
 
   return {
     opened(layer: number) {
@@ -23,9 +25,11 @@ export function createDialogFocusManager(input: {
       const target = state.target
       const generation = state.generation
       state.target = undefined
+
       if (!target) return
       input.schedule(() => {
         if (state.generation !== generation) return
+
         if (!target.isConnected) return
         target.focus()
       })

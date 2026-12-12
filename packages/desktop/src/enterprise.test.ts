@@ -398,11 +398,14 @@ describe("enterprise renderer network boundary", () => {
   test("rejects links before IPC while preserving ordinary behavior", () => {
     const enterpriseCalls: string[] = []
     const ordinaryCalls: string[] = []
+    // SAFETY: The test transport implements the fetch call used by the network adapter, without Bun extensions.
     const fetcher = (() => Promise.resolve(new Response(null, { status: 204 }))) as typeof fetch
+
     const enterprise = createEnterpriseRendererNetwork(enabledProfile(), {
       openLink: (url) => enterpriseCalls.push(url),
       fetch: fetcher,
     })
+
     const ordinary = createEnterpriseRendererNetwork(parseEnterpriseProfile({ OPENCODE_ENTERPRISE: "0" }), {
       openLink: (url) => ordinaryCalls.push(url),
       fetch: fetcher,
@@ -420,14 +423,18 @@ describe("enterprise renderer network boundary", () => {
 
   test("forwards allowed string, URL, and Request inputs without changing fetch semantics", async () => {
     const calls: Array<{ input: RequestInfo | URL; init?: RequestInit }> = []
+
     const network = createEnterpriseRendererNetwork(enabledProfile(), {
       openLink: () => undefined,
+      // SAFETY: The test transport implements the fetch call used by the network adapter, without Bun extensions.
       fetch: function (this: void, input: RequestInfo | URL, init?: RequestInit) {
         expect(this).toBeUndefined()
         calls.push({ input, init })
+
         return Promise.resolve(new Response(null, { status: 204 }))
       } as typeof fetch,
     })
+
     const url = new URL("https://llm.corp.example/v1/models")
     const request = new Request("http://127.0.0.1:4096/global/health")
 
@@ -447,13 +454,17 @@ describe("enterprise renderer network boundary", () => {
 
   test("keeps disabled fetch behavior as a pass-through", async () => {
     const calls: Array<{ input: RequestInfo | URL; init?: RequestInit }> = []
+
     const network = createEnterpriseRendererNetwork(parseEnterpriseProfile({ OPENCODE_ENTERPRISE: "0" }), {
       openLink: () => undefined,
+      // SAFETY: The test transport implements the fetch call used by the network adapter, without Bun extensions.
       fetch: ((input: RequestInfo | URL, init?: RequestInit) => {
         calls.push({ input, init })
+
         return Promise.resolve(new Response(null, { status: 204 }))
       }) as typeof fetch,
     })
+
     const request = new Request("https://opencode.ai/changelog.json")
 
     await network.fetch("not an absolute URL?token=ordinary", { method: "POST" })
@@ -467,23 +478,30 @@ describe("enterprise renderer network boundary", () => {
 
   test("rejects disallowed string, URL, Request, and non-HTTP inputs without leaking secrets", async () => {
     const calls: Array<RequestInfo | URL> = []
+
     const network = createEnterpriseRendererNetwork(enabledProfile(), {
       openLink: () => undefined,
+      // SAFETY: The test transport implements the fetch call used by the network adapter, without Bun extensions.
       fetch: ((input: RequestInfo | URL) => {
         calls.push(input)
+
         return Promise.resolve(new Response(null, { status: 204 }))
       }) as typeof fetch,
     })
+
     const urlFailure = await network
       .fetch(new URL("https://cdn.example/private.png?token=url-secret"))
-      .catch((error: unknown) => error)
+      .catch((cause: unknown) => cause)
+
     const requestFailure = await network
       .fetch(new Request("https://opencode.ai/changelog.json?token=request-secret"))
-      .catch((error: unknown) => error)
+      .catch((cause: unknown) => cause)
+
     const fileFailure = await network
       .fetch("file:///Users/person/private.txt?token=file-secret")
-      .catch((error: unknown) => error)
-    const malformedFailure = await network.fetch("not a URL?token=malformed-secret").catch((error: unknown) => error)
+      .catch((cause: unknown) => cause)
+
+    const malformedFailure = await network.fetch("not a URL?token=malformed-secret").catch((cause: unknown) => cause)
 
     expect(urlFailure).toEqual(new Error("Enterprise offline policy blocked https://cdn.example"))
     expect(requestFailure).toEqual(new Error("Enterprise offline policy blocked https://opencode.ai"))

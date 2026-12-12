@@ -1,3 +1,4 @@
+import type { Schema } from "effect"
 import { mock } from "bun:test"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { extname, join } from "node:path"
@@ -5,8 +6,11 @@ import { tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
 
 const mode = process.argv[2] ?? "packaged"
+
 const publicProtocol = mode === "public-protocol"
+
 Object.defineProperty(process, "resourcesPath", { value: tmpdir() })
+
 Object.assign(process.env, {
   OPENCODE_ENTERPRISE: publicProtocol ? "0" : "1",
   OPENCODE_ENTERPRISE_MODELS: JSON.stringify([
@@ -19,51 +23,76 @@ Object.assign(process.env, {
   OPENCODE_ENTERPRISE_ALLOWED_ORIGINS:
     "https://telemetry.corp.example:8443/private?token=csp-origin-secret,https://*.wildcard.example/private",
 })
+
 if (mode === "dev-origin") process.env.ELECTRON_RENDERER_URL = "http://localhost:5173"
+
 if (mode === "dev-slash") process.env.ELECTRON_RENDERER_URL = "http://localhost:5173/"
+
 if (mode === "dev-index") process.env.ELECTRON_RENDERER_URL = "http://localhost:5173/index.html"
+
 if (mode === "packaged-renderer-env") process.env.ELECTRON_RENDERER_URL = "http://localhost:5173"
+
 if (mode === "packaged" || publicProtocol) delete process.env.ELECTRON_RENDERER_URL
 
 type RequestResult = { cancel: boolean }
+
 type RequestDetails = { url: string; resourceType: string; requestHeaders?: Record<string, string> }
+
 type RequestHandler = (details: RequestDetails, callback: (result: RequestResult) => void) => void
+
 type WindowOpenHandler = (details: { url: string }) => { action: "allow" | "deny" }
+
 type NavigationEvent = { preventDefault(): void }
+
 type NavigationHandler = (event: NavigationEvent, url: string) => void
+
 type ProtocolHandler = (request: { url: string; headers: Headers }) => Promise<Response>
 
 const logs: Array<{
   service: string
   message: string
-  metadata?: Record<string, unknown>
+  metadata?: Schema.JsonObject
   level?: string
 }> = []
-const protocolState: { handler?: ProtocolHandler } = {}
+
+type ProtocolState = { handler?: ProtocolHandler }
+
+const protocolState: ProtocolState = {}
+
 const partitions: string[] = []
+
 const assetFetches: string[] = []
+
 const windows: FakeBrowserWindow[] = []
+
 const store = new Map<string, unknown>()
-const contentTypes: Record<string, string> = {
-  ".css": "text/css",
-  ".html": "text/html",
-  ".js": "text/javascript",
-  ".png": "image/png",
-  ".woff2": "font/woff2",
-}
+
+const contentTypes = new Map([
+  [".css", "text/css"],
+  [".html", "text/html"],
+  [".js", "text/javascript"],
+  [".png", "image/png"],
+  [".woff2", "font/woff2"],
+])
+
 let throwWindowLog = false
+
 let sessionRequest: RequestHandler | undefined
+
 let sessionRequestRegistrations = 0
 
 const assetSession = {
   async fetch(url: string) {
     assetFetches.push(url)
     const file = fileURLToPath(url)
+
     if (file.endsWith("fetch-error.js")) throw new Error("raw-error-secret /Users/private/credential")
     const body = await Bun.file(file)
+
     if (!(await body.exists())) return new Response("Not found", { status: 404 })
+
     return new Response(await body.arrayBuffer(), {
-      headers: { "content-type": contentTypes[extname(file)] ?? "application/octet-stream" },
+      headers: { "content-type": contentTypes.get(extname(file)) ?? "application/octet-stream" },
     })
   },
 }
@@ -81,6 +110,8 @@ const rendererSession = {
   },
 }
 
+type WindowCallbacks = { request?: RequestHandler; windowOpen?: WindowOpenHandler; navigation?: NavigationHandler; redirect?: NavigationHandler }
+
 class FakeBrowserWindow {
   static getAllWindows() {
     return windows
@@ -88,12 +119,7 @@ class FakeBrowserWindow {
 
   static getFocusedWindow() {}
 
-  callbacks: {
-    request?: RequestHandler
-    windowOpen?: WindowOpenHandler
-    navigation?: NavigationHandler
-    redirect?: NavigationHandler
-  } = {}
+  callbacks: WindowCallbacks = {}
   loadedURL = ""
   title: string | undefined
   zoom = 1
@@ -107,6 +133,7 @@ class FakeBrowserWindow {
     },
     on: (event: string, callback: NavigationHandler) => {
       if (event === "will-navigate") this.callbacks.navigation = callback
+
       if (event === "will-redirect") this.callbacks.redirect = callback
     },
     once: (event: string, callback: (...args: unknown[]) => void) => this.on(event, callback),
@@ -135,6 +162,7 @@ class FakeBrowserWindow {
 
   loadURL(url: string) {
     this.loadedURL = url
+
     return Promise.resolve()
   }
 
@@ -161,14 +189,14 @@ mock.module("electron-window-state", () => ({
 mock.module("../src/main/storage/store", () => ({
   getStore: () => ({
     get: (key: string) => store.get(key),
-    set: (key: string, value: unknown) => store.set(key, value),
+    set: (key: string, value: Schema.Json) => store.set(key, value),
   }),
   removeStoreFile() {},
 }))
 
 mock.module("../src/main/logging", () => ({
   exportDebugLogs: () => Promise.resolve(""),
-  write: (service: string, message: string, metadata?: Record<string, unknown>, level?: string) => {
+  write: (service: string, message: string, metadata?: Schema.JsonObject, level?: string) => {
     if (throwWindowLog && service === "window") throw new Error("logger failed")
     logs.push({ service, message, metadata, level })
   },
@@ -209,6 +237,7 @@ mock.module("electron", () => ({
   session: {
     fromPartition(partition: string) {
       partitions.push(partition)
+
       return assetSession
     },
   },
@@ -217,7 +246,11 @@ mock.module("electron", () => ({
 
 function request(callback: RequestHandler | undefined, details: RequestDetails) {
   if (!callback) throw new Error("request boundary was not registered")
-  const result: { value?: RequestResult; error?: string } = {}
+
+  type RequestOutcome = { value?: RequestResult; error?: string }
+
+  const result: RequestOutcome = {}
+
   try {
     callback(details, (value) => {
       result.value = value
@@ -225,6 +258,7 @@ function request(callback: RequestHandler | undefined, details: RequestDetails) 
   } catch (error) {
     result.error = error instanceof Error ? error.message : String(error)
   }
+
   return result
 }
 
@@ -239,11 +273,13 @@ function navigate(callback: NavigationHandler | undefined, url: string) {
     },
     url,
   )
+
   return state.prevented
 }
 
 async function protocolRequest(url: string) {
   if (!protocolState.handler) throw new Error("protocol boundary was not registered")
+
   return protocolState.handler({ url, headers: new Headers() }).catch(() => new Response("threw", { status: 599 }))
 }
 
@@ -251,6 +287,7 @@ async function protocolAssets(paths: string[]) {
   return Promise.all(
     paths.map(async (path) => {
       const response = await protocolRequest(`oc://renderer/${path}?token=asset-query-secret`)
+
       return {
         path,
         status: response.status,
@@ -263,7 +300,9 @@ async function protocolAssets(paths: string[]) {
 }
 
 const assetRoot = await mkdtemp(join(tmpdir(), "opencode-renderer-assets-"))
+
 await mkdir(join(assetRoot, "assets"))
+
 await Promise.all([
   writeFile(join(assetRoot, "index.html"), "<script src='/assets/app.js'></script>"),
   writeFile(join(assetRoot, "assets/app.js"), "export const loaded = true"),
@@ -275,12 +314,16 @@ await Promise.all([
 mock.module("../src/main/windows/window-state", () => ({
   windowStateFile: (id: string) => `${id}.json`,
   readWindowState: () => undefined,
-  resolveWindowState: (_value: unknown, defaults: { width: number; height: number }) => defaults,
+  resolveWindowState: (_value: Schema.Json | undefined, defaults: { width: number; height: number }) => defaults,
   manageWindowState() {},
 }))
+
 const { registerRendererProtocol, setProtocolReporter } = await import("../src/main/windows/protocol")
+
 setProtocolReporter((level, message, metadata) => logs.push({ service: "protocol", level, message, metadata }))
+
 registerRendererProtocol(assetRoot)
+
 if (publicProtocol) {
   try {
     console.log(
@@ -292,6 +335,7 @@ if (publicProtocol) {
   } finally {
     await rm(assetRoot, { recursive: true, force: true })
   }
+
   process.exit(0)
 }
 
@@ -303,7 +347,9 @@ try {
   createEarlyWindow()
   const win = windows[0]
   const second = windows[1]
+
   if (!win) throw new Error("production window was not created")
+
   if (!second) throw new Error("second production window was not created")
 
   const requests = {
@@ -355,20 +401,24 @@ try {
   }
 
   throwWindowLog = true
+
   const loggerFailure = request(sessionRequest, {
     url: "https://logger.example/private?token=logger-secret",
     resourceType: "xhr",
   })
+
   throwWindowLog = false
 
   const windowOpen = {
     public: win.callbacks.windowOpen?.({ url: "https://opencode.ai/docs?token=window-secret" }),
     provider: win.callbacks.windowOpen?.({ url: "https://llm.corp.example/docs" }),
   }
+
   const startup = win.loadedURL
   const credentialed = new URL(startup)
   credentialed.username = "user"
   credentialed.password = "navigation-credential-secret"
+
   const navigationURLs = {
     trusted: startup,
     trustedHash: `${startup}#workspace`,
@@ -382,12 +432,15 @@ try {
     external: "https://external.example/redirect",
     malformed: "not a URL?token=navigation-malformed-secret",
   }
+
   const navigation = Object.fromEntries(
     Object.entries(navigationURLs).map(([key, url]) => [key, navigate(win.callbacks.navigation, url)]),
   )
+
   const redirects = Object.fromEntries(
     Object.entries(navigationURLs).map(([key, url]) => [key, navigate(win.callbacks.redirect, url)]),
   )
+
   const secondWindowHandlers = {
     windowOpen: second.callbacks.windowOpen?.({ url: "https://external.example/second" }),
     navigation: navigate(second.callbacks.navigation, startup),
@@ -401,6 +454,7 @@ try {
     "assets/font.woff2",
     "assets/icon.png",
   ])
+
   const protocolRejections = {
     invalidURL: (await protocolRequest("not a URL?token=protocol-malformed-secret")).status,
     host: (await protocolRequest("oc://attacker/private.js?token=host-secret")).status,

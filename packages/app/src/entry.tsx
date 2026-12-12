@@ -44,7 +44,9 @@ if (!(root instanceof HTMLElement) && import.meta.env.DEV) {
 const getDevAuth = () => {
   if (!import.meta.env.DEV) return undefined
   const token = import.meta.env.VITE_OPENCODE_AUTH_TOKEN
+
   if (!token) return undefined
+
   return authFromToken(token)
 }
 

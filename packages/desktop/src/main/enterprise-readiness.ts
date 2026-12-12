@@ -1,8 +1,12 @@
+import { isJsonObject } from "./enterprise-json"
+import type { Schema } from "effect"
+import { isString, isBoolean } from "effect/Predicate"
 import { execFile } from "node:child_process"
 import { access, rm, writeFile } from "node:fs/promises"
 import { delimiter, join } from "node:path"
 
 export type EnterpriseReadinessStatus = "pass" | "warn" | "fail"
+
 export type EnterpriseReadinessCheck = {
   id: string
   status: EnterpriseReadinessStatus
@@ -10,6 +14,7 @@ export type EnterpriseReadinessCheck = {
   message: string
   detail?: string
 }
+
 export type EnterpriseProviderDiagnostic = {
   ok: boolean
   checks: {
@@ -19,6 +24,7 @@ export type EnterpriseProviderDiagnostic = {
   }
   failure?: { kind: string; message: string }
 }
+
 export type EnterpriseReadinessReport = {
   schemaVersion: 1
   generatedAt: string
@@ -26,23 +32,33 @@ export type EnterpriseReadinessReport = {
   checks: EnterpriseReadinessCheck[]
 }
 
-export function parseEnterpriseProviderDiagnostic(value: unknown): EnterpriseProviderDiagnostic | undefined {
+export function parseEnterpriseProviderDiagnostic(value: Schema.Json | undefined): EnterpriseProviderDiagnostic | undefined {
   if (value === undefined) return
-  if (!isRecord(value) || typeof value.ok !== "boolean" || !isRecord(value.checks)) invalidDiagnostic()
+
+  if (!isJsonObject(value) || !isBoolean(value.ok) || !isJsonObject(value.checks)) invalidDiagnostic()
   const basic = diagnosticStage(value.checks.basic)
   const streaming = diagnosticStage(value.checks.streaming)
   const toolCall = diagnosticStage(value.checks.toolCall)
   const passed = basic === "pass" && streaming === "pass" && toolCall === "pass"
+
   if (value.ok !== passed) invalidDiagnostic()
+
   if (basic !== "pass" && (streaming !== "skipped" || toolCall !== "skipped")) invalidDiagnostic()
+
   if (basic === "pass" && streaming !== "pass" && toolCall !== "skipped") invalidDiagnostic()
+
   if (value.ok && value.failure !== undefined) invalidDiagnostic()
+
   if (!value.ok && value.failure === undefined) invalidDiagnostic()
+
   if (value.failure === undefined) return { ok: value.ok, checks: { basic, streaming, toolCall } }
-  if (!isRecord(value.failure) || typeof value.failure.kind !== "string") invalidDiagnostic()
+
+  if (!isJsonObject(value.failure) || !isString(value.failure.kind)) invalidDiagnostic()
+
   const kind = ["auth", "connection", "dns", "model", "response", "timeout", "tls"].includes(value.failure.kind)
     ? value.failure.kind
     : "response"
+
   return {
     ok: value.ok,
     checks: { basic, streaming, toolCall },
@@ -61,16 +77,20 @@ export async function createEnterpriseReadinessReport(input: {
   now?: () => Date
 }): Promise<EnterpriseReadinessReport> {
   const appDataWritable = await input.appDataWritable()
+
   const tools = await Promise.all(
     ["git", "bun", "node", "python", "typescript-language-server", "pyright-langserver", "rust-analyzer", "clangd"].map(
       async (name) => ({ name, found: await input.findExecutable(name) }),
     ),
   )
+
   const runtime = tools.find((tool) => tool.found && ["bun", "node", "python"].includes(tool.name))
+
   const lsp = tools.find(
     (tool) =>
       tool.found && ["typescript-language-server", "pyright-langserver", "rust-analyzer", "clangd"].includes(tool.name),
   )
+
   const checks: EnterpriseReadinessCheck[] = [
     input.packageVerified
       ? { id: "package", status: "pass", code: "package_verified", message: "Enterprise package verified" }
@@ -124,6 +144,7 @@ export async function createEnterpriseReadinessReport(input: {
           message: "Language features are disabled until an approved language server is installed",
         },
   ]
+
   return {
     schemaVersion: 1,
     generatedAt: (input.now?.() ?? new Date()).toISOString(),
@@ -138,9 +159,11 @@ export async function createEnterpriseReadinessReport(input: {
 
 export async function checkEnterpriseAppData(path: string) {
   const probe = join(path, `.enterprise-readiness-${process.pid}-${Date.now()}`)
+
   return writeFile(probe, "", { flag: "wx" }).then(
     async () => {
       await rm(probe, { force: true })
+
       return true
     },
     () => false,
@@ -153,7 +176,9 @@ export async function findEnterpriseExecutable(name: string) {
       execFile("where.exe", [name], { timeout: 3000, windowsHide: true }, (error) => resolve(!error)),
     )
   }
+
   const candidates = (process.env.PATH ?? "").split(delimiter).filter(Boolean)
+
   return Promise.any(candidates.map((path) => access(join(path, name)).then(() => true))).catch(() => false)
 }
 
@@ -167,24 +192,31 @@ function providerChecks(provider?: EnterpriseProviderDiagnostic): EnterpriseRead
       pendingProviderCheck("llm.tool_call", "tool call"),
     ]
   }
+
   const failure = provider.failure?.kind
+  const description = { pass: "passed", fail: "failed", skipped: "was not checked" }
+
   const basic = (id: string, label: string, kinds: string[]): EnterpriseReadinessCheck => {
     if (provider.checks.basic === "pass")
       return { id, status: "pass", code: `${id.replace("llm.", "llm_")}_pass`, message: `Company LLM ${label} passed` }
+
     if (kinds.includes(failure ?? ""))
       return { id, status: "fail", code: `${id.replace("llm.", "llm_")}_fail`, message: `Company LLM ${label} failed` }
+
     return { id, status: "warn", code: `${id.replace("llm.", "llm_")}_skipped`, message: `Company LLM ${label} was not checked` }
   }
+
   const stage = (
     id: string,
     label: string,
     value: "pass" | "fail" | "skipped",
   ): EnterpriseReadinessCheck => ({
     id,
-    status: value === "pass" ? "pass" : value === "fail" ? "fail" : "warn",
+    status: value === "skipped" ? "warn" : value,
     code: `${id.replace("llm.", "llm_")}_${value}`,
-    message: value === "pass" ? `Company LLM ${label} passed` : value === "fail" ? `Company LLM ${label} failed` : `Company LLM ${label} was not checked`,
+    message: "Company LLM " + label + " " + description[value],
   })
+
   return [
     basic("llm.connection", "connection", ["connection", "dns", "tls", "timeout", "response"]),
     basic("llm.authentication", "authentication", ["auth"]),
@@ -203,15 +235,12 @@ function pendingProviderCheck(id: string, label: string): EnterpriseReadinessChe
   }
 }
 
-function diagnosticStage(value: unknown) {
+function diagnosticStage(value: Schema.Json | undefined) {
   if (value === "pass" || value === "fail" || value === "skipped") return value
+
   return invalidDiagnostic()
 }
 
 function invalidDiagnostic(): never {
   throw new Error("Enterprise provider diagnostic is invalid")
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
 }

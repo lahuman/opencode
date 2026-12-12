@@ -12,6 +12,7 @@ import {
 import { createEnterpriseProviderStore, type EnterpriseProviderCatalog } from "./enterprise-providers"
 
 type TestState = { catalog: EnterpriseProviderCatalog; credentials: EnterpriseProviderCredentials }
+
 type TestRestart = (catalog: EnterpriseProviderCatalog, credentials: EnterpriseProviderCredentials) => Promise<void>
 
 const initial = (): TestState => ({
@@ -144,9 +145,11 @@ test("sets only an existing model as the default", async () => {
 test("restart failure restores both stores", async () => {
   const state = initial()
   let restarts = 0
+
   const runtime = createRuntime(state, {
     restart: async () => {
       restarts++
+
       if (restarts === 1) throw new Error("restart failed")
     },
   })
@@ -160,9 +163,11 @@ test("credential persistence failure restores both stores without restarting", a
   const state = initial()
   let credentialWrites = 0
   let restarts = 0
+
   const runtime = createRuntime(state, {
     writeCredentials: async (value, write) => {
       credentialWrites++
+
       if (credentialWrites === 1) throw new Error("credential write failed")
       write(value)
     },
@@ -179,9 +184,11 @@ test("credential persistence failure restores both stores without restarting", a
 
 test("persistence recovery failure reports only the stable recovery error", async () => {
   let catalogWrites = 0
+
   const runtime = createRuntime(initial(), {
     writeCatalog: async (value, write) => {
       catalogWrites++
+
       if (catalogWrites === 2) throw new Error("recovery catalog secret detail")
       write(value)
     },
@@ -190,7 +197,7 @@ test("persistence recovery failure reports only the stable recovery error", asyn
     },
   })
 
-  const error = await runtime.deleteProvider("provider").catch((failure: unknown) => failure)
+  const error = await runtime.deleteProvider("provider").catch((cause: unknown) => cause)
 
   expect(error).toMatchObject({
     code: "restart_failed_recovery_failed",
@@ -216,9 +223,11 @@ test("queues a second mutation until the first restart completes", async () => {
   const entered = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
   const restarts: string[][] = []
+
   const runtime = createRuntime(initial(), {
     restart: async (catalog) => {
       restarts.push(catalog.providers.map((provider) => provider.id))
+
       if (restarts.length !== 1) return
       entered.resolve()
       await release.promise
@@ -228,6 +237,7 @@ test("queues a second mutation until the first restart completes", async () => {
   const first = runtime.createProvider({
     provider: { id: "second", baseURL: "https://second.example/v1", models: [] },
   })
+
   await entered.promise
   const second = runtime.deleteProvider("provider")
   await Promise.resolve()
@@ -243,6 +253,7 @@ test("serializes shared sidecar transitions and continues after rejection", asyn
   const entered = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
   const events: string[] = []
+
   const first = enqueue(async () => {
     events.push("first:start")
     entered.resolve()
@@ -250,9 +261,12 @@ test("serializes shared sidecar transitions and continues after rejection", asyn
     events.push("first:fail")
     throw new Error("transition failed")
   })
+
   await entered.promise
+
   const second = enqueue(async () => {
     events.push("second:start")
+
     return "second:done"
   })
 
@@ -271,6 +285,7 @@ test("provider credentials are replaced, cleared, and removed without exposing v
     providerID: "provider",
     credentials: { headers: { "X-Token": "replacement-secret", "X-Region": "west" } },
   })
+
   expect(runtime.readCredentials().providers.provider).toEqual({
     headers: { "X-Token": "replacement-secret", "X-Region": "west" },
   })
@@ -288,6 +303,7 @@ test("provider credentials are replaced, cleared, and removed without exposing v
 
 test("updates provider metadata and clears credentials in one restart", async () => {
   const restarts: TestState[] = []
+
   const runtime = createRuntime(initial(), {
     restart: async (catalog, credentials) => {
       restarts.push({ catalog, credentials })
@@ -324,6 +340,7 @@ test("normalizes provider credential secrets and header names in main", async ()
 
 test("rejects blank or case-insensitively duplicated credential headers in main", async () => {
   const runtime = createRuntime(initial())
+
   const invalid = [
     { headers: { "   ": "secret" } },
     { headers: { "X-Token": "   " } },
@@ -335,6 +352,7 @@ test("rejects blank or case-insensitively duplicated credential headers in main"
       "credentials are invalid",
     )
   }
+
   expect(runtime.readCredentials()).toEqual(initial().credentials)
 })
 
@@ -369,6 +387,7 @@ test("catalog snapshots reject credentials for providers outside the catalog", a
     let credentialReads = 0
     let credentialWrites = 0
     let restarts = 0
+
     const runtime = createRuntime(state, {
       health: async () => ({ state: healthState }),
       readCredentials: () => {
@@ -386,6 +405,7 @@ test("catalog snapshots reject credentials for providers outside the catalog", a
         restarts++
       },
     })
+
     const errorCode =
       healthState === "corrupt" ? "credential_decryption_failed" : "credential_encryption_unavailable"
 
@@ -411,19 +431,23 @@ test("catalog snapshots reject credentials for providers outside the catalog", a
 
 test("startup with an empty packaged profile has no default until the first model is created", async () => {
   const root = await mkdtemp(join(tmpdir(), "enterprise-provider-empty-"))
+
   try {
     const catalog = createEnterpriseProviderStore({ file: join(root, "providers.json") })
+
     const credentials = createEnterpriseCredentialStore({
       file: join(root, "credentials.bin"),
       encryptionAvailable: () => true,
       encrypt: Buffer.from,
       decrypt: (value) => value.toString("utf8"),
     })
+
     await initializeEnterpriseProviderStores({
       catalog,
       credentials,
       profile: { models: [], defaultModelID: "" },
     })
+
     const runtime = createEnterpriseProviderRuntime({
       catalog,
       credentials,
@@ -445,10 +469,12 @@ test("startup with an empty packaged profile has no default until the first mode
 
 test("startup preserves an existing on-disk catalog under an empty packaged profile", async () => {
   const root = await mkdtemp(join(tmpdir(), "enterprise-provider-existing-"))
+
   try {
     const catalog = createEnterpriseProviderStore({ file: join(root, "providers.json") })
     const existing = initial().catalog
     await catalog.write(existing)
+
     const credentials = createEnterpriseCredentialStore({
       file: join(root, "credentials.bin"),
       encryptionAvailable: () => true,
@@ -471,6 +497,7 @@ test("startup preserves an existing on-disk catalog under an empty packaged prof
 
 test("startup migration writes schema v3 once and is retry-safe", async () => {
   const root = await mkdtemp(join(tmpdir(), "enterprise-provider-startup-"))
+
   try {
     const file = join(root, "credentials.bin")
     await writeFile(
@@ -478,6 +505,7 @@ test("startup migration writes schema v3 once and is retry-safe", async () => {
       JSON.stringify({ schemaVersion: 2, models: { code: { apiKey: "legacy-secret", headers: {} } } }),
     )
     let writes = 0
+
     const credentials = createEnterpriseCredentialStore({
       file,
       encryptionAvailable: () => true,
@@ -488,7 +516,9 @@ test("startup migration writes schema v3 once and is retry-safe", async () => {
         await writeFile(path, value)
       },
     })
+
     const catalog = createEnterpriseProviderStore({ file: join(root, "providers.json") })
+
     const profile = {
       defaultModelID: "code",
       models: [{ id: "code", baseURL: "https://code.example/v1" }],
@@ -510,15 +540,18 @@ test("startup migration writes schema v3 once and is retry-safe", async () => {
 
 test("startup rejects orphaned provider credentials without modifying durable state", async () => {
   const root = await mkdtemp(join(tmpdir(), "enterprise-provider-orphan-"))
+
   try {
     const catalog = createEnterpriseProviderStore({ file: join(root, "providers.json") })
     await catalog.write(initial().catalog)
+
     const credentials = createEnterpriseCredentialStore({
       file: join(root, "credentials.bin"),
       encryptionAvailable: () => true,
       encrypt: Buffer.from,
       decrypt: (value) => value.toString("utf8"),
     })
+
     await credentials.write({
       schemaVersion: 3,
       providers: {
@@ -550,6 +583,7 @@ test("startup rejects orphaned provider credentials without modifying durable st
 ;(["corrupt", "encryption-unavailable"] as const).forEach((healthState) => {
   test(`startup preserves ${healthState} credentials without initializing either store`, async () => {
     const root = await mkdtemp(join(tmpdir(), "enterprise-provider-unreadable-"))
+
     try {
       const credentialFile = join(root, "credentials.bin")
       const catalogFile = join(root, "providers.json")
@@ -563,15 +597,18 @@ test("startup rejects orphaned provider credentials without modifying durable st
       )
       const beforeCatalog = await readFile(catalogFile)
       const beforeCredentials = await readFile(credentialFile)
+
       const credentials = createEnterpriseCredentialStore({
         file: credentialFile,
         encryptionAvailable: () => healthState !== "encryption-unavailable",
         encrypt: Buffer.from,
         decrypt: (value) => {
           if (healthState === "corrupt") throw new Error("decrypt secret detail")
+
           return value.toString("utf8")
         },
       })
+
       const errorCode =
         healthState === "corrupt" ? "credential_decryption_failed" : "credential_encryption_unavailable"
 
@@ -613,6 +650,7 @@ function createRuntime(
 ) {
   let catalog = structuredClone(state.catalog)
   let credentials = structuredClone(state.credentials)
+
   return Object.assign(
     createEnterpriseProviderRuntime({
       catalog: {
@@ -621,6 +659,7 @@ function createRuntime(
           const write = (next: EnterpriseProviderCatalog) => {
             catalog = structuredClone(next)
           }
+
           if (overrides.writeCatalog) return overrides.writeCatalog(value, write)
           write(value)
         },
@@ -628,12 +667,14 @@ function createRuntime(
       credentials: {
         read: async () => {
           overrides.readCredentials?.()
+
           return structuredClone(credentials)
         },
         write: async (value) => {
           const write = (next: EnterpriseProviderCredentials) => {
             credentials = structuredClone(next)
           }
+
           if (overrides.writeCredentials) return overrides.writeCredentials(value, write)
           write(value)
         },

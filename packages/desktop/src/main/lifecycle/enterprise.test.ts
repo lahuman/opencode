@@ -6,11 +6,13 @@ test("enterprise reconnects reuse the live server after provider and model mutat
     stdout: "pipe",
     stderr: "pipe",
   })
+
   const [code, stdout, stderr] = await Promise.all([
     child.exited,
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
   ])
+
   expect(stderr).toBe("")
   expect(code).toBe(0)
   expect(JSON.parse(stdout)).toEqual({

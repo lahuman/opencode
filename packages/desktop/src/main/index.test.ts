@@ -7,6 +7,7 @@ async function runMain(mode: "identity") {
   const [exitCode, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
   expect(stderr).toBe("")
   expect(exitCode).toBe(0)
+
   return { result: JSON.parse(stdout), stdout }
 }
 

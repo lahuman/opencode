@@ -2,8 +2,11 @@ import { expect, test, type Page } from "@playwright/test"
 import { createSessionHttpServer } from "./utils/session-http-server"
 
 const REMOTE_DISABLED = "Remote servers are disabled in this build"
+
 const SAFE_REMEDIATION = "Install the Company TLS CA certificate and try again."
+
 const fixture = (scenario: string) => `/e2e/fixtures/company-llm-enterprise.html?scenario=${scenario}`
+
 const diagnosticRequest = {
   origin: "http://127.0.0.1:5199",
   host: "127.0.0.1:5199",
@@ -12,6 +15,7 @@ const diagnosticRequest = {
   query: "",
   body: { modelID: "company-code", checkToolCall: true },
 }
+
 const responsiveViewports = [
   { name: "desktop", width: 1280, height: 800 },
   { name: "mobile", width: 390, height: 844 },
@@ -19,6 +23,7 @@ const responsiveViewports = [
 
 test("enterprise creates and reads a new session through the reconnected HTTP sidecar", async ({ page }) => {
   const server = await createSessionHttpServer()
+
   try {
     await page.goto(`${fixture("session-transport")}&endpoint=${encodeURIComponent(server.url)}`)
     await page.getByRole("button", { name: "Create session over HTTP", exact: true }).click()
@@ -43,6 +48,7 @@ test("enterprise creates and reads a new session through the reconnected HTTP si
 })
 
 async function output<T>(page: Page, id: string) {
+  // SAFETY: The fixture serializes the typed observation for each test ID as JSON.
   return page.getByTestId(id).evaluate((node) => JSON.parse(node.textContent ?? "null") as T)
 }
 
@@ -453,9 +459,11 @@ test("settings diagnostics display the authenticated server remediation", async 
   await invokeFixtureControl(page, "Resolve diagnostic")
 
   await expect(page.getByText(SAFE_REMEDIATION, { exact: true })).toBeVisible()
+
   const diagnostics = (await output<Array<typeof diagnosticRequest>>(page, "requests")).filter(
     (request) => request.path === "/api/provider/company-llm/diagnose",
   )
+
   expect(diagnostics).toEqual([diagnosticRequest])
 })
 
@@ -536,8 +544,10 @@ responsiveViewports.forEach((viewport) => {
     const metrics = await dialog.evaluate((node) => {
       const content = node.getBoundingClientRect()
       const body = node.querySelector<HTMLElement>('[data-component="company-guide"]')
+
       if (!body) throw new Error("Missing company guide body")
       const bodyRect = body.getBoundingClientRect()
+
       return {
         content: { top: content.top, right: content.right, bottom: content.bottom, left: content.left },
         body: { top: bodyRect.top, right: bodyRect.right, bottom: bodyRect.bottom, left: bodyRect.left },
@@ -546,6 +556,7 @@ responsiveViewports.forEach((viewport) => {
         bodyVerticalOverflow: body.scrollHeight > body.clientHeight,
       }
     })
+
     expect(metrics.dialogHorizontalOverflow).toBe(false)
     expect(metrics.bodyHorizontalOverflow).toBe(false)
     expect(metrics.bodyVerticalOverflow).toBe(true)

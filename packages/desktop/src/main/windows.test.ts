@@ -1,3 +1,4 @@
+import type { Schema } from "effect"
 import { expect, test } from "bun:test"
 
 async function run(
@@ -10,6 +11,7 @@ async function run(
       stderr: "pipe",
     },
   )
+
   const [exitCode, stdout, stderr] = await Promise.all([
     child.exited,
     new Response(child.stdout).text(),
@@ -18,6 +20,7 @@ async function run(
 
   expect(stderr).toBe("")
   expect(exitCode).toBe(0)
+
   return JSON.parse(stdout)
 }
 
@@ -25,6 +28,7 @@ function parseCSP(value: string) {
   return Object.fromEntries(
     value.split(";").map((directive) => {
       const [name, ...sources] = directive.trim().split(/\s+/)
+
       return [name, sources]
     }),
   )
@@ -57,6 +61,7 @@ test("production early windows enforce one session policy and exact packaged doc
   })
   expect(result.loggerFailure).toEqual({ value: { cancel: true } })
   expect(result.windowOpen).toEqual({ public: { action: "deny" }, provider: { action: "deny" } })
+
   const navigation = {
     trusted: false,
     trustedHash: false,
@@ -70,6 +75,7 @@ test("production early windows enforce one session policy and exact packaged doc
     external: true,
     malformed: true,
   }
+
   expect(result.navigation).toEqual(navigation)
   expect(result.redirects).toEqual(navigation)
   expect(result.secondWindowHandlers).toEqual({
@@ -81,7 +87,7 @@ test("production early windows enforce one session policy and exact packaged doc
   expect(result.protocol.partitions).toEqual(["opencode-renderer-assets"])
   expect(result.protocol.assetFetches).toHaveLength(7)
   expect(
-    result.protocol.assets.map((asset: Record<string, unknown>) => ({
+    result.protocol.assets.map((asset: Schema.JsonObject) => ({
       path: asset.path,
       status: asset.status,
       type: asset.type,
@@ -96,7 +102,7 @@ test("production early windows enforce one session policy and exact packaged doc
   const document = result.protocol.assets[0]
   expect(document.documentPolicy).toBe("include-js-call-stacks-in-crash-reports")
   const csp = document.contentSecurityPolicy
-  expect(typeof csp).toBe("string")
+  expect(csp).toBeString()
   const directives = parseCSP(csp)
   expect(directives).toEqual({
     "default-src": ["'none'"],
@@ -163,7 +169,7 @@ test("production early windows enforce one session policy and exact packaged doc
   })
   const protocolLogs = result.logs.filter((entry: { service: string }) => entry.service === "protocol")
   expect(
-    protocolLogs.map((entry: { metadata: Record<string, unknown> }) => Object.keys(entry.metadata).sort()),
+    protocolLogs.map((entry: { metadata: Schema.JsonObject }) => Object.keys(entry.metadata).sort()),
   ).toEqual(Array.from({ length: 6 }, () => ["reason", "status"]))
   expect(protocolLogs.map((entry: { metadata: { reason: string } }) => entry.metadata.reason)).toEqual([
     "invalid-url",
@@ -175,6 +181,7 @@ test("production early windows enforce one session policy and exact packaged doc
   ])
 
   const serializedLogs = JSON.stringify(result.logs)
+
   for (const secret of [
     "renderer-secret",
     "fetch-secret",
@@ -201,6 +208,7 @@ test("production early windows enforce one session policy and exact packaged doc
   ]) {
     expect(serializedLogs).not.toContain(secret)
   }
+
   expect(serializedLogs).not.toContain("request.url")
   expect(serializedLogs).not.toContain("file://")
 })

@@ -5,11 +5,13 @@ import { createNamespaceStorage } from "../../app/src/runtime/persistence/namesp
 import { flushPersisted } from "../../app/src/runtime/persistence/persist"
 
 mock.module("@opencode/app/desktop", () => ({ createDraftStore, createNamespaceStorage, flushPersisted }))
+
 mock.module("../src/renderer/ipc-client", () => ({
   onBeforeDispose: () => {}, invoke: async () => {}, listen: () => () => {}, send: () => {}, cancellable: () => {},
 }))
 
 const mode = process.argv[2]
+
 Object.assign(process.env, {
   OPENCODE_ENTERPRISE: mode === "enterprise" ? "1" : "0",
   OPENCODE_ENTERPRISE_MODELS:
@@ -25,8 +27,11 @@ Object.assign(process.env, {
 Object.defineProperty(navigator, "userAgent", { value: "Linux", configurable: true })
 
 const openLinkCalls: string[] = []
+
 const fetchCalls: Array<{ url: string; method: string }> = []
+
 const restartCalls: string[] = []
+
 const api = {
   enterprise: {
     enabled: mode === "enterprise",
@@ -61,7 +66,9 @@ const api = {
   onStoreChanged: () => () => {},
   getStorageSnapshot: async () => ({}),
 }
+
 Object.assign(window, { electron: { enterprise: api.enterprise } })
+
 mock.module("../src/renderer/api", () => ({ api }))
 
 const nativeFetch: typeof fetch = (input, init) => {
@@ -69,30 +76,41 @@ const nativeFetch: typeof fetch = (input, init) => {
     url: input instanceof Request ? input.url : String(input),
     method: input instanceof Request ? input.method : (init?.method ?? "GET"),
   })
+
   return Promise.resolve(new Response(null, { status: 204 }))
 }
+
 Object.defineProperty(globalThis, "fetch", { value: nativeFetch, configurable: true, writable: true })
 
 const { createDesktopPlatform } = await import("../src/renderer/platform")
-const platform = createDesktopPlatform(api as unknown as Parameters<typeof createDesktopPlatform>[0], { id: "test-window", version: "test" })
+
+// SAFETY: This renderer fixture implements the preload methods exercised by the platform calls below.
+const bridge = api as Parameters<typeof createDesktopPlatform>[0]
+
+const platform = createDesktopPlatform(bridge, { id: "test-window", version: "test" })
 
 platform.openExternal("https://opencode.ai/docs?token=open-link-secret")
+
 platform.openExternal("https://llm.corp.example/docs")
 
 const rendererFetch = platform.fetch
+
 if (!rendererFetch) throw new Error("desktop platform fetch is unavailable")
+
 const failures = await Promise.all(
   [
     rendererFetch("https://cdn.example/data.json?token=string-secret"),
     rendererFetch(new URL("https://opencode.ai/data.json?token=url-secret")),
     rendererFetch(new Request("file:///Users/private/credential?token=request-secret")),
   ].map((promise) =>
-    promise.then(() => null).catch((error: unknown) => (error instanceof Error ? error.message : String(error))),
+    promise.then(() => null).catch((cause: unknown) => (cause instanceof Error ? cause.message : String(cause))),
   ),
 )
 
 await rendererFetch(new Request("https://llm.corp.example/v1/models", { method: "POST" }))
+
 await rendererFetch("http://localhost:4096/api", { method: "PUT" })
+
 await platform.restart()
 
 console.log(JSON.stringify({ mode, openLinkCalls, fetchCalls, failures, restartCalls }))

@@ -1,6 +1,7 @@
 import { expect, mock, test } from "bun:test"
 
 const updates: [string, boolean][] = []
+
 const pack = {
   id: "debug-problems",
   displayName: "Problem Debugging",
@@ -18,12 +19,14 @@ mock.module("@/runtime/i18n/language", () => ({
     t: (key: string, vars?: { name?: string }) => (vars?.name ? `${key}:${vars.name}` : key),
   }),
 }))
+
 mock.module("@/runtime/platform/platform", () => ({
   usePlatform: () => ({
     enterprise: {
       skillPacks: async () => [pack],
       setSkillPackEnabled: (id: string, enabled: boolean) => {
         updates.push([id, enabled])
+
         return Promise.resolve([{ ...pack, enabled }])
       },
       openSkillPackSource: async () => undefined,
@@ -32,17 +35,22 @@ mock.module("@/runtime/platform/platform", () => ({
     openPath: async () => undefined,
   }),
 }))
+
 const { requestSkillPackConfirmation, skillPackFailureKey, updateSkillPack } = await import("./skills")
 
 function confirmationHarness() {
-  const state: {
+  type ConfirmationState = {
     actions?: { cancel(): void; confirm(): void }
     close?: () => void
-  } = {}
+  }
+
+  const state: ConfirmationState = {}
+
   const result = requestSkillPackConfirmation((actions, close) => {
     state.actions = actions
     state.close = close
   })
+
   return { state, result }
 }
 
@@ -68,6 +76,7 @@ test("keeps pending state around the sidecar update and applies the result", asy
       pending: (value) => events.push(`pending:${value}`),
       update: async () => {
         events.push("update")
+
         return "enabled"
       },
       complete: (value) => events.push(`complete:${value}`),
@@ -80,11 +89,13 @@ test("keeps pending state around the sidecar update and applies the result", asy
 test("waits for confirmation before entering pending state or restarting the sidecar", async () => {
   const confirmation = Promise.withResolvers<boolean>()
   const events: string[] = []
+
   const result = updateSkillPack({
     confirm: () => confirmation.promise,
     pending: (value) => events.push(`pending:${value}`),
     update: async () => {
       events.push("update")
+
       return "enabled"
     },
     complete: (value) => events.push(`complete:${value}`),

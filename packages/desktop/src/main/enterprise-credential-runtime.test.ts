@@ -13,6 +13,7 @@ import { createEnterpriseCredentialRuntime } from "./enterprise-credential-runti
 test("restarts the sidecar without requesting a desktop restart", async () => {
   await using fixture = await runtimeFixture()
   const observed: EnterpriseCredentials[] = []
+
   const runtime = createEnterpriseCredentialRuntime({
     handlers: fixture.handlers,
     read: fixture.store.all,
@@ -37,12 +38,14 @@ test("restores credentials and the prior sidecar when the changed state fails", 
     models: { code: { apiKey: "old-key", headers: { Authorization: "old-header" } } },
   })
   const observed: EnterpriseCredentials[] = []
+
   const runtime = createEnterpriseCredentialRuntime({
     handlers: fixture.handlers,
     read: fixture.store.all,
     write: fixture.store.setAll,
     restart: async () => {
       observed.push(await fixture.store.all())
+
       if (observed.length === 1) throw new Error("new state failed")
     },
   })
@@ -56,6 +59,7 @@ test("restores credentials and the prior sidecar when the changed state fails", 
 
 test("reports a safe recovery failure when the restored sidecar also fails", async () => {
   await using fixture = await runtimeFixture()
+
   const runtime = createEnterpriseCredentialRuntime({
     handlers: fixture.handlers,
     read: fixture.store.all,
@@ -74,6 +78,7 @@ test("reports a safe recovery failure when the restored sidecar also fails", asy
 test("leaves the current sidecar running when credential persistence fails", async () => {
   await using fixture = await runtimeFixture()
   let restarts = 0
+
   const runtime = createEnterpriseCredentialRuntime({
     handlers: {
       ...fixture.handlers,
@@ -99,18 +104,21 @@ test("serializes a later mutation behind rollback recovery", async () => {
   const entered = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
   let restarts = 0
+
   const runtime = createEnterpriseCredentialRuntime({
     handlers: fixture.handlers,
     read: fixture.store.all,
     write: fixture.store.setAll,
     restart: async () => {
       restarts++
+
       if (restarts !== 1) return
       entered.resolve()
       await release.promise
       throw new Error("new state failed")
     },
   })
+
   const first = runtime.set({ modelID: "code", apiKey: "failed-key" })
   await entered.promise
   const second = runtime.set({ modelID: "reasoning", apiKey: "reasoning-key" })
@@ -129,6 +137,7 @@ test("serializes a later mutation behind rollback recovery", async () => {
 
 async function runtimeFixture() {
   const root = await mkdtemp(join(tmpdir(), "enterprise-credential-runtime-"))
+
   const store = createEnterpriseCredentialStore({
     file: join(root, "credentials.bin"),
     modelIDs: ["code", "reasoning"],
@@ -137,6 +146,7 @@ async function runtimeFixture() {
     encrypt: (value) => Buffer.from(value, "utf8"),
     decrypt: (value) => value.toString("utf8"),
   })
+
   return {
     store,
     handlers: createEnterpriseCredentialHandlers(true, store, {

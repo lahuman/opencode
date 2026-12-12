@@ -145,6 +145,7 @@ describe("enterprise provider credentials", () => {
       credentials: { mode: "replace", credentials: { apiKey: "secret", headers: {} } },
       updateProvider: async (input) => {
         inputs.push(input)
+
         return replaced
       },
       mutate: (value) => mutations.push(value),
@@ -163,6 +164,7 @@ describe("enterprise provider credentials", () => {
   test("does not reconcile metadata when an atomic credential clear fails", async () => {
     const mutations: unknown[] = []
     const inputs: unknown[] = []
+
     const result = applyEnterpriseProviderUpdate({
       providerID: "internal",
       baseURL: "https://new.example/v1",
@@ -188,6 +190,7 @@ describe("enterprise provider credentials", () => {
 
   test("does not reconcile metadata when an atomic credential replacement fails", async () => {
     const mutations: unknown[] = []
+
     const result = applyEnterpriseProviderUpdate({
       providerID: "internal",
       baseURL: "https://new.example/v1",

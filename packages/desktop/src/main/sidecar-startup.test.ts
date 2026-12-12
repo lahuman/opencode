@@ -14,10 +14,12 @@ test("sidecar startup transfers and releases the provider catalog and credential
       },
     ],
   }
+
   const credentials = {
     schemaVersion: 3 as const,
     providers: { internal: { apiKey: "secret-key", headers: { Authorization: "secret-header" } } },
   }
+
   const owner = { catalog, credentials }
   let posted: ReturnType<typeof createSidecarStartCommand> | undefined
 

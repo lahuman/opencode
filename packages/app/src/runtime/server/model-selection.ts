@@ -10,7 +10,9 @@ export function resolveModelCandidate<T extends ModelCandidate>(
 export function parseModelSelection(value: string | undefined) {
   if (!value) return
   const separator = value.indexOf("/")
+
   if (separator <= 0 || separator === value.length - 1) return
+
   return { providerID: value.slice(0, separator), modelID: value.slice(separator + 1) }
 }
 
@@ -22,7 +24,9 @@ export function resolveModelRecovery<T extends ModelCandidate>(input: {
 }) {
   if (!input.ready || !input.previous || input.valid(input.previous)) return
   const next = resolveModelCandidate(input.candidates, input.valid)
+
   if (!next || (next.providerID === input.previous.providerID && next.modelID === input.previous.modelID)) return
+
   return { previous: input.previous, next }
 }
 
@@ -39,6 +43,8 @@ export function modelRecoveryNoticeOwner(sessionID: string | undefined) {
 
 export function enterpriseModelState(input: { enterprise: boolean; loading: boolean; model?: unknown }) {
   if (input.loading) return "loading"
+
   if (input.enterprise && !input.model) return "empty"
+
   return "available"
 }

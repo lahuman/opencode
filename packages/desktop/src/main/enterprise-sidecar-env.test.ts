@@ -14,6 +14,7 @@ test("enterprise credentials travel by startup message and never by environment"
     schemaVersion: 3 as const,
     providers: { internal: { apiKey: "secret-key", headers: { "X-Company-Token": "secret-header" } } },
   }
+
   const env = createSidecarEnv(enterpriseSidecarEnvironment(), {
     inherited: {
       PATH: "C:\\Windows",
@@ -24,6 +25,7 @@ test("enterprise credentials travel by startup message and never by environment"
     platform: "win32",
     packaged: true,
   })
+
   const command = createSidecarStartCommand({
     hostname: "127.0.0.1",
     port: 4096,
@@ -67,6 +69,7 @@ test("successful sidecar post releases credentials from the long-lived owner", (
     schemaVersion: 3 as const,
     providers: { internal: { apiKey: "secret-key", headers: { Authorization: "secret-header" } } },
   }
+
   const owner = { credentials }
   let posted: ReturnType<typeof createSidecarStartCommand> | undefined
 
@@ -92,6 +95,7 @@ test("failed sidecar post does not report credentials as released", () => {
     schemaVersion: 3 as const,
     providers: { internal: { apiKey: "secret-key", headers: {} } },
   }
+
   const owner = { credentials }
 
   expect(() =>

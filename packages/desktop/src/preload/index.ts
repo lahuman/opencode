@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld("electron", {
   windowID: bootstrap.id,
   enterprise: ENTERPRISE_ENABLED
     ? createEnterpriseBridge(
+        // SAFETY: Main registers a validated handler for each EnterpriseAPI method on this channel.
         (method, args) => ipcRenderer.invoke(EnterpriseChannel, method, args) as ReturnType<EnterpriseAPI[typeof method]>,
       )
     : undefined,

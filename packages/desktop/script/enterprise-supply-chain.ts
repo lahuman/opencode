@@ -1,8 +1,10 @@
+import type { Schema } from "effect"
+import { isString } from "effect/Predicate"
 import { readdir } from "node:fs/promises"
 import path from "node:path"
 import { ENTERPRISE_RIPGREP_URL, ENTERPRISE_RIPGREP_VERSION } from "./prepare-enterprise-ripgrep"
 
-type Lockfile = { packages?: Record<string, unknown> }
+type Lockfile = { packages?: Record<string, Schema.Json> }
 
 export async function writeEnterpriseSupplyChain(input: {
   archive: string
@@ -14,14 +16,18 @@ export async function writeEnterpriseSupplyChain(input: {
 }) {
   const root = path.resolve(import.meta.dir, "../../..")
   const lockfile: Lockfile = Bun.JSONC.parse(await Bun.file(input.lockfile ?? path.join(root, "bun.lock")).text())
+
   const dependencies = Object.values(lockfile.packages ?? {})
     .flatMap((entry) => {
-      if (!Array.isArray(entry) || typeof entry[0] !== "string") return []
+      if (!Array.isArray(entry) || !isString(entry[0])) return []
       const separator = entry[0].lastIndexOf("@")
+
       if (separator <= 0) return []
       const name = entry[0].slice(0, separator)
       const version = entry[0].slice(separator + 1)
+
       if (!name || !version || name.includes("..")) return []
+
       return [{ name, version }]
     })
     .filter(
@@ -29,16 +35,21 @@ export async function writeEnterpriseSupplyChain(input: {
         all.findIndex((item) => item.name === dependency.name && item.version === dependency.version) === index,
     )
     .sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))
+
   const modules = input.nodeModules ?? path.join(root, "node_modules")
+
   const notices = await Promise.all(
     dependencies.map(async (dependency) => {
       const directory = path.join(modules, ...dependency.name.split("/"))
+
       const metadata = await Bun.file(path.join(directory, "package.json"))
         .json<{ license?: unknown }>()
         .catch(() => undefined)
-      const license = typeof metadata?.license === "string" ? metadata.license : "NOASSERTION"
+
+      const license = isString(metadata?.license) ? metadata.license : "NOASSERTION"
       const names = await readdir(directory).catch(() => [])
       const files = names.filter((name) => /^(licen[cs]e|copying|notice)(\.|$)/i.test(name)).sort()
+
       const texts = await Promise.all(
         files.map((name) =>
           Bun.file(path.join(directory, name))
@@ -46,6 +57,7 @@ export async function writeEnterpriseSupplyChain(input: {
             .catch(() => ""),
         ),
       )
+
       return {
         ...dependency,
         license,
@@ -53,12 +65,15 @@ export async function writeEnterpriseSupplyChain(input: {
       }
     }),
   )
+
   const sbom = input.archive.replace(/\.zip$/, ".sbom.cdx.json")
   const licenses = input.archive.replace(/\.zip$/, ".third-party-licenses.txt")
   const ripgrepDir = input.ripgrepDir ?? path.join(root, "packages", "desktop", "resources", "enterprise", "ripgrep")
+
   const ripgrepLicenses = await Promise.all(
     ["LICENSE-MIT", "UNLICENSE"].map((name) => Bun.file(path.join(ripgrepDir, name)).text()),
   )
+
   await Bun.write(
     sbom,
     `${JSON.stringify(
@@ -73,14 +88,18 @@ export async function writeEnterpriseSupplyChain(input: {
         components: [
           ...notices.map((dependency) => {
             const purl = `pkg:npm/${dependency.name.startsWith("@") ? `%40${dependency.name.slice(1)}` : dependency.name}@${dependency.version}`
-            return {
+
+            const component = {
               type: "library",
               "bom-ref": purl,
               name: dependency.name,
               version: dependency.version,
               purl,
-              ...(dependency.license === "NOASSERTION" ? {} : { licenses: [{ expression: dependency.license }] }),
-            }
+              }
+
+            if (dependency.license === "NOASSERTION") return component
+
+            return { ...component, licenses: [{ expression: dependency.license }] }
           }),
           {
             type: "application",
@@ -108,5 +127,6 @@ export async function writeEnterpriseSupplyChain(input: {
         "\n\n---\n\n",
       )}\n\n---\n\nripgrep@${ENTERPRISE_RIPGREP_VERSION}\nOfficial source: ${ENTERPRISE_RIPGREP_URL}\nDeclared license: MIT OR Unlicense\n${ripgrepLicenses.join("\n\n")}\n`,
   )
+
   return { sbom, licenses }
 }

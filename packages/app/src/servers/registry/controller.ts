@@ -43,6 +43,7 @@ export function useServerActionsController() {
 
   const remove = async (key: ServerConnection.Key) => {
     if (platform.enterprise) return
+
     try {
       await plugins.entry(key)?.entry.remove?.()
       tabs.removeServer(key)

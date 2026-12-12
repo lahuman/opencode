@@ -205,6 +205,7 @@ export function createHost(input: {
   ) => void
 }) {
   const definitions: readonly Entry[] = builtins
+
   const local = definitions.filter(
     (definition) =>
       runsOn(definition, os) &&

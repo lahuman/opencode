@@ -1,6 +1,7 @@
 import { enterpriseEnvironment, parseEnterpriseProfile, type EnterpriseProfile } from "./enterprise-profile"
 
 export { enterpriseEnvironment, parseEnterpriseProfile }
+
 export type { EnterpriseProfile } from "./enterprise-profile"
 
 export const ENTERPRISE_PROFILE = parseEnterpriseProfile({
@@ -22,10 +23,15 @@ export function enterpriseTelemetryEnabled(profile: { enabled: boolean }, dsn?: 
 export function enterpriseURLAllowed(profile: EnterpriseProfile, input: string | URL) {
   if (!profile.enabled) return true
   const url = parseURL(input)
+
   if (!url) return false
+
   if (url.username || url.password) return false
+
   if (url.protocol !== "http:" && url.protocol !== "https:") return false
+
   if (url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "[::1]") return true
+
   return profile.allowedOrigins.includes(url.origin)
 }
 
@@ -36,19 +42,30 @@ export function enterpriseRendererRequestAllowed(
 ) {
   if (!profile.enabled) return true
   const url = parseURL(input)
+
   if (!url) return false
+
   if (url.username || url.password) return false
+
   if (url.protocol === "ws:" || url.protocol === "wss:") {
     if (url.protocol === "ws:" && isLoopback(url) && isAuthenticatedPtyWebSocket(url)) return true
     const renderer = devRendererURL ? parseURL(devRendererURL) : undefined
+
     if (!renderer || renderer.username || renderer.password) return false
+
     if (renderer.protocol !== (url.protocol === "ws:" ? "http:" : "https:")) return false
+
     if (!isLoopback(url)) return false
+
     return url.hostname === renderer.hostname && url.port === renderer.port
   }
+
   if (url.protocol === "opencode:") return url.host === "app"
+
   if (url.protocol === "oc:") return url.host === "renderer" || url.host === "extensions"
+
   if (url.protocol === "data:" || url.protocol === "blob:") return true
+
   return enterpriseURLAllowed(profile, url)
 }
 
@@ -59,6 +76,7 @@ export function enterpriseURLOrigin(input: string | URL) {
 export function createEnterpriseURLHandler<T>(profile: EnterpriseProfile, handler: (url: string) => T) {
   return (url: string) => {
     if (!enterpriseURLAllowed(profile, url)) return undefined
+
     return handler(url)
   }
 }
@@ -69,14 +87,19 @@ export function createEnterpriseRendererNetwork(
 ) {
   // Call browser fetch without making the options object its receiver.
   const fetch = input.fetch
+
   const fetcher: typeof fetch = (request, init) => {
     const url = request instanceof Request ? request.url : request
+
     if (!enterpriseURLAllowed(profile, url)) {
       return Promise.reject(new Error(`Enterprise offline policy blocked ${enterpriseURLOrigin(url)}`))
     }
+
     if (request instanceof Request) return fetch(request)
+
     return fetch(request, init)
   }
+
   return {
     openLink: createEnterpriseURLHandler(profile, input.openLink),
     fetch: fetcher,
@@ -85,6 +108,7 @@ export function createEnterpriseRendererNetwork(
 
 export function desktopNotificationOptions(profile: EnterpriseProfile, body: string, rendererURL: string) {
   if (profile.enabled) return { body }
+
   return {
     body,
     icon: new URL("./favicon-96x96-v3.png", rendererURL).toString(),
@@ -102,6 +126,7 @@ function parseURL(input: string | URL) {
 export function enterpriseContentSecurityPolicy(profile: EnterpriseProfile) {
   if (!profile.enabled) return undefined
   const loopback = ["localhost", "127.0.0.1", "[::1]"]
+
   return [
     ["default-src", "'none'"],
     ["script-src", "'self'", "'wasm-unsafe-eval'"],
@@ -135,5 +160,6 @@ function isLoopback(url: URL) {
 
 function isAuthenticatedPtyWebSocket(url: URL) {
   if (!/^\/pty\/pty[^/]*\/connect$/.test(url.pathname)) return false
+
   return Boolean(url.searchParams.get("ticket") || url.searchParams.get("auth_token"))
 }

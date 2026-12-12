@@ -72,6 +72,7 @@ test("persists a toggle, restarts the sidecar, and rolls back state when restart
   let stored: Record<string, boolean> | undefined
   const writes: Record<string, boolean>[] = []
   const restarts: string[][] = []
+
   const controller = createEnterpriseSkillPackController({
     packs: verified.packs,
     read: () => stored,
@@ -86,7 +87,8 @@ test("persists a toggle, restarts the sidecar, and rolls back state when restart
 
   await controller.setEnabled("debug-problems", true)
   expect(stored).toEqual({ "analyze-codebase": true, "debug-problems": true })
-  await expect(controller.setEnabled("debug-problems", "enabled" as never)).rejects.toThrow(
+  // SAFETY: Deliberately send a malformed IPC value to exercise the runtime rejection.
+    await expect(controller.setEnabled("debug-problems", "enabled" as never)).rejects.toThrow(
     "Enterprise skill pack update is invalid",
   )
   expect(restarts).toEqual([
@@ -107,6 +109,7 @@ test("persists a toggle, restarts the sidecar, and rolls back state when restart
       if (writes.length === 2) throw new Error("new state failed")
     },
   })
+
   await expect(failing.setEnabled("analyze-codebase", false)).rejects.toMatchObject({
     code: "restart_failed_rolled_back",
   })
@@ -117,6 +120,7 @@ test("reports recovery failure when both the changed and restored sidecar fail",
   await using fixture = await skillPackFixture()
   const verified = await verifyEnterpriseSkillPacks(fixture.root)
   let stored = { "analyze-codebase": true, "debug-problems": false }
+
   const controller = createEnterpriseSkillPackController({
     packs: verified.packs,
     read: () => stored,
@@ -158,6 +162,7 @@ test("ships an empty skill catalog without bundled skill files", async () => {
 
 async function skillPackFixture(input: { debugMember?: string } = {}) {
   const root = await mkdtemp(join(tmpdir(), "enterprise-skill-packs-"))
+
   const packs = [
     {
       id: "analyze-codebase",
@@ -178,11 +183,13 @@ async function skillPackFixture(input: { debugMember?: string } = {}) {
       member: input.debugMember ?? "debug-problems",
     },
   ]
+
   for (const pack of packs) {
     await mkdir(join(root, `skill-packs/${pack.id}/skills/${pack.member}`), { recursive: true })
     await Bun.write(join(root, `skill-packs/${pack.id}/skills/${pack.member}/SKILL.md`), skill(pack.member))
     await Bun.write(join(root, `skill-packs/${pack.id}/LICENSE`), "MIT License\n")
   }
+
   const catalog = {
     schemaVersion: 1,
     packs: await Promise.all(
@@ -200,7 +207,9 @@ async function skillPackFixture(input: { debugMember?: string } = {}) {
       })),
     ),
   }
+
   await Bun.write(join(root, "skill-packs.json"), `${JSON.stringify(catalog, null, 2)}\n`)
+
   return {
     root,
     [Symbol.asyncDispose]: () => rm(root, { recursive: true, force: true }),
@@ -209,6 +218,7 @@ async function skillPackFixture(input: { debugMember?: string } = {}) {
 
 async function temporaryDirectory(prefix: string) {
   const root = await mkdtemp(join(tmpdir(), prefix))
+
   return {
     root,
     [Symbol.asyncDispose]: () => rm(root, { recursive: true, force: true }),

@@ -37,5 +37,6 @@ const PUBLIC_TABS_ONBOARDING = {
 
 export function onboardingContent(enterprise: boolean) {
   if (enterprise) return CHAI_ONBOARDING
+
   return PUBLIC_TABS_ONBOARDING
 }

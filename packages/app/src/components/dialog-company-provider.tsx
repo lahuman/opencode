@@ -32,25 +32,33 @@ export function useCompanyProviderSettingsState() {
   const platform = usePlatform()
   const language = useLanguage()
   const serverSDK = useServerSDK()
+
   const [catalog, catalogActions] = createResource(
     () => platform.enterprise,
     (enterprise) => enterprise?.providerCatalog(),
   )
+
   const providers = createMemo(() => catalog.latest?.providers ?? [])
+
   const defaultProvider = createMemo(() =>
     providers().find((provider) => provider.id === catalog.latest?.default?.providerID),
   )
+
   const defaultModel = createMemo(() =>
     defaultProvider()?.models.find((model) => model.id === catalog.latest?.default?.modelID),
   )
+
   const [checking, setChecking] = createSignal(false)
 
   const testConnection = async () => {
     const provider = defaultProvider()
     const model = defaultModel()
+
     if (!companyProviderCanStart(checking() ? "diagnose" : undefined, Boolean(provider && model))) return
+
     if (!provider || !model) return
     setChecking(true)
+
     const response = await diagnoseCompanyProvider(
       (input) => serverSDK.api.provider.diagnose(input),
       provider.id,
@@ -58,8 +66,10 @@ export function useCompanyProviderSettingsState() {
     )
       .then((value) => value.data)
       .catch(() => undefined)
+
     const result = companyProviderDiagnosticResult(response, language.t("common.requestFailed"))
     setChecking(false)
+
     if (result.ok) {
       showToast({
         variant: "success",
@@ -67,8 +77,10 @@ export function useCompanyProviderSettingsState() {
         title: language.t("enterprise.provider.copy.enterpriseProviderConnectionSucceeded"),
         description: `${provider.id} / ${model.id}`,
       })
+
       return
     }
+
     showToast({
       variant: "error",
       title: language.t(enterpriseProviderMessageKey(COMPANY_PROVIDER_FAILURE_MESSAGE)),
@@ -78,9 +90,12 @@ export function useCompanyProviderSettingsState() {
 
   const status = () => {
     if (catalog.loading) return language.t("enterprise.provider.copy.loadingProviders")
+
     if (catalog.error) return language.t("common.requestFailed")
     const provider = defaultProvider()
+
     if (!provider) return language.t("enterprise.provider.copy.noDefaultModel")
+
     return provider.credentials.configured
       ? language.t("enterprise.provider.copy.credentialsConfigured")
       : language.t("enterprise.provider.copy.credentialsNotConfigured")
@@ -105,57 +120,88 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
   const platform = usePlatform()
   const language = useLanguage()
   const serverSDK = useServerSDK()
+
   const [catalog, catalogActions] = createResource(
     () => platform.enterprise,
     (enterprise) => enterprise?.providerCatalog(),
   )
-  const [state, setState] = createStore({
+
+  type DialogState = {
+    selectedProviderID: string
+    selectedModelID: string
+    editor: ProviderEditor
+    action: CompanyProviderAction
+    confirm: EnterpriseDeleteConfirmation | undefined
+    error: string | undefined
+    result: CompanyProviderDiagnosticResult | undefined
+  }
+
+  const [state, setState] = createStore<DialogState>({
     selectedProviderID: "",
     selectedModelID: "",
-    editor: undefined as ProviderEditor,
-    action: undefined as CompanyProviderAction,
-    confirm: undefined as EnterpriseDeleteConfirmation | undefined,
-    error: undefined as string | undefined,
-    result: undefined as CompanyProviderDiagnosticResult | undefined,
+    editor: undefined,
+    action: undefined,
+    confirm: undefined,
+    error: undefined,
+    result: undefined,
   })
-  const [providerForm, setProviderForm] = createStore({
+
+  type ProviderForm = {
+    providerID: string
+    baseURL: string
+    models: { id: string }[]
+    credentialMode: ProviderCredentialMode
+    apiKey: string
+    headers: { key: string; value: string }[]
+  }
+
+  const [providerForm, setProviderForm] = createStore<ProviderForm>({
     providerID: "",
     baseURL: "",
-    models: [] as { id: string }[],
-    credentialMode: "preserve" as ProviderCredentialMode,
+    models: [],
+    credentialMode: "preserve",
     apiKey: "",
     headers: [{ key: "", value: "" }],
   })
+
   const [modelForm, setModelForm] = createStore({ id: "" })
   let confirmationTrigger: HTMLElement | undefined
   let confirmationButton: HTMLButtonElement | undefined
+
   const [readinessProvider, setReadinessProvider] = createSignal<{
     providerID: string
     modelID: string
     result: CompanyProviderDiagnosticResult
   }>()
+
   const [readiness] = createResource(
     () => {
       const value = readinessProvider()
+
       return value && value.providerID === state.selectedProviderID && value.modelID === state.selectedModelID
         ? { enterprise: platform.enterprise, result: value.result }
         : false
     },
     (input) => input.enterprise?.readiness(input.result),
   )
+
   const providers = createMemo(() => catalog.latest?.providers ?? [])
   const selectedProvider = createMemo(() => providers().find((provider) => provider.id === state.selectedProviderID))
   const selectedModel = createMemo(() => selectedProvider()?.models.find((model) => model.id === state.selectedModelID))
 
   createEffect(() => {
     const value = catalog.latest
+
     if (!value) return
     const provider = value.providers.find((item) => item.id === state.selectedProviderID)
+
     if (!provider) {
       const next = value.providers.find((item) => item.id === value.default?.providerID) ?? value.providers[0]
       setState({ selectedProviderID: next?.id ?? "", selectedModelID: defaultModelID(value, next?.id) })
+
       return
     }
+
     if (provider.models.some((model) => model.id === state.selectedModelID)) return
     setState("selectedModelID", defaultModelID(value, provider.id))
   })
@@ -165,12 +211,14 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
     setProviderForm("apiKey", "")
     setProviderForm("headers", [{ key: "", value: "" }])
   }
+
   const clearTransient = () => {
     resetSecrets()
     setState("result", undefined)
     setState("error", undefined)
     setReadinessProvider(undefined)
   }
+
   const selectProvider = (providerID: string) => {
     if (state.action !== undefined || providerID === state.selectedProviderID) return
     clearTransient()
@@ -179,6 +227,7 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
     setState("selectedProviderID", providerID)
     setState("selectedModelID", defaultModelID(catalog.latest, providerID))
   }
+
   const selectModel = (modelID: string) => {
     if (state.action !== undefined || modelID === state.selectedModelID) return
     clearTransient()
@@ -201,6 +250,7 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
       headers: [{ key: "", value: "" }],
     })
   }
+
   const beginModelEditor = () => {
     setState("error", undefined)
     setState("confirm", undefined)
@@ -215,28 +265,37 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
     if (state.action !== undefined) return false
     setState("action", action)
     setState("error", undefined)
+
     const result = await mutation().then(
       (value) => ({ value }),
-      (error: unknown) => ({ error }),
+      (cause: unknown) => ({ error: cause }),
     )
+
     setState("action", undefined)
+
     if ("error" in result) {
       resetSecrets()
       setState("error", language.t(enterpriseProviderFailureKey(result.error)))
+
       return false
     }
+
     catalogActions.mutate(result.value)
+
     return true
   }
 
   const saveProvider = async (event: SubmitEvent) => {
     event.preventDefault()
     const enterprise = platform.enterprise
+
     if (!enterprise) return
+
     const mode =
       state.editor === "edit-provider"
         ? ({ type: "edit", providerID: state.selectedProviderID } as const)
         : ({ type: "create" } as const)
+
     const value = validateEnterpriseProviderForm({
       mode,
       providerID: providerForm.providerID,
@@ -244,25 +303,33 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
       models: providerForm.models,
       existingProviderIDs: new Set(providers().map((provider) => provider.id)),
     })
+
     if (value.error) {
       setState("error", language.t(enterpriseProviderMessageKey(value.error)))
+
       return
     }
+
     const credentials = providerCredentialIntent(providerForm.credentialMode, providerForm.apiKey, providerForm.headers)
+
     if ("error" in credentials && credentials.error) {
       setState("error", language.t(enterpriseProviderMessageKey(credentials.error)))
+
       return
     }
+
     const replacement =
       credentials.mode === "replace" && "credentials" in credentials ? credentials.credentials : undefined
+
     const created = mode.type === "create"
+
     const complete = await mutate("save", () => {
       if (created) {
-        return enterprise.createProvider({
-          provider: { id: value.providerID, baseURL: value.baseURL, models: value.models },
-          ...(replacement ? { credentials: replacement } : {}),
-        })
+        const provider = { id: value.providerID, baseURL: value.baseURL, models: value.models }
+
+        return enterprise.createProvider(replacement ? { provider, credentials: replacement } : { provider })
       }
+
       return applyEnterpriseProviderUpdate({
         providerID: value.providerID,
         baseURL: value.baseURL,
@@ -275,6 +342,7 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
         mutate: catalogActions.mutate,
       })
     })
+
     if (!complete) return
     setState({ selectedProviderID: value.providerID, editor: undefined, confirm: undefined })
     resetSecrets()
@@ -284,11 +352,14 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
     event.preventDefault()
     const enterprise = platform.enterprise
     const provider = selectedProvider()
+
     if (!enterprise || !provider) return
     const modelID = modelForm.id.trim()
+
     const duplicate = provider.models.some(
       (model) => model.id.toLowerCase() === modelID.toLowerCase(),
     )
+
     if (!modelID || duplicate) {
       setState(
         "error",
@@ -296,11 +367,14 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
           ? language.t("enterprise.provider.copy.modelIDAlreadyExists")
           : language.t("enterprise.provider.copy.modelIDIsRequired"),
       )
+
       return
     }
+
     const complete = await mutate("save", () =>
       enterprise.createModel({ providerID: provider.id, model: { id: modelID } }),
     )
+
     if (!complete) return
     setState({ selectedModelID: modelID, editor: undefined })
   }
@@ -309,40 +383,50 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
     const enterprise = platform.enterprise
     const provider = selectedProvider()
     const model = selectedModel()
+
     if (!enterprise || !provider || !model) return
     await mutate("default", () => enterprise.setDefaultModel({ providerID: provider.id, modelID: model.id }))
   }
+
   const confirmDelete = async () => {
     const enterprise = platform.enterprise
     const target = state.confirm
+
     if (!enterprise || !target) return
+
     const complete = await mutate("delete", () =>
       target.type === "provider"
         ? enterprise.deleteProvider(target.providerID)
         : enterprise.deleteModel({ providerID: target.providerID, modelID: target.modelID }),
     )
+
     if (!complete) return
     setState({ confirm: undefined, editor: undefined })
     queueMicrotask(() => {
       if (confirmationTrigger?.isConnected) confirmationTrigger.focus()
     })
   }
+
   const requestDelete = (target: EnterpriseDeleteConfirmation, trigger: HTMLElement) => {
     confirmationTrigger = trigger
     setState("confirm", target)
     queueMicrotask(() => confirmationButton?.focus())
   }
+
   const cancelDelete = () => {
     setState("confirm", undefined)
     queueMicrotask(() => confirmationTrigger?.focus())
   }
+
   const diagnose = async () => {
     const provider = selectedProvider()
     const model = selectedModel()
+
     if (!provider || !model || !companyProviderCanStart(state.action, true)) return
     const providerID = provider.id
     const modelID = model.id
     setState({ action: "diagnose", result: undefined, error: undefined })
+
     const response = await diagnoseCompanyProvider(
       (input) => serverSDK.api.provider.diagnose(input),
       providerID,
@@ -350,7 +434,9 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
     )
       .then((value) => value.data)
       .catch(() => undefined)
+
     setState("action", undefined)
+
     if (state.selectedProviderID !== providerID || state.selectedModelID !== modelID) return
     const result = companyProviderDiagnosticResult(response, language.t("common.requestFailed"))
     setState("result", result)
@@ -360,19 +446,26 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
   const pairLabel = () => {
     const provider = selectedProvider()
     const model = selectedModel()
+
     if (!provider || !model) return language.t("enterprise.provider.copy.enterpriseProvider")
+
     return `${provider.id} / ${model.id}`
   }
+
   const diagnosticStatus = () => {
     if (state.action === "diagnose")
       return language.t("enterprise.provider.copy.testingConnection", { pair: pairLabel() })
+
     if (!state.result)
       return selectedModel()
         ? language.t("enterprise.provider.copy.readyToTestConnection", { pair: pairLabel() })
         : language.t("enterprise.provider.copy.selectAModelToTest")
+
     if (state.result.ok) return language.t("enterprise.provider.copy.connectionCompleted", { pair: pairLabel() })
+
     return ""
   }
+
   const pending = () => state.action !== undefined
   const locked = () => pending() || state.confirm !== undefined
 
@@ -450,6 +543,7 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
               >
                 {(provider) => {
                   const presentation = () => enterpriseProviderPresentation(catalog.latest!, provider)
+
                   return (
                     <button
                       type="button"
@@ -572,7 +666,7 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
                       const value = event.currentTarget.value
                       setProviderForm(
                         "credentialMode",
-                        value === "replace" ? "replace" : value === "clear" ? "clear" : "preserve",
+                        value === "replace" || value === "clear" ? value : "preserve",
                       )
                     }}
                   >
@@ -815,6 +909,7 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
                       disabled={locked() || !selectedModel()}
                       onClick={(event: MouseEvent & { currentTarget: HTMLButtonElement }) => {
                         const model = selectedModel()
+
                         if (model)
                           requestDelete(
                             enterpriseDeleteConfirmation("model", provider().id, model.id),
@@ -835,6 +930,7 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
           {(target) => {
             const value = target()
             const name = value.type === "provider" ? value.providerID : value.modelID
+
             return (
               <div
                 class="rounded-md border border-border-danger-base px-3 py-3"
@@ -954,10 +1050,13 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
             disabled={locked()}
             onClick={() => {
               resetSecrets()
+
               if (props.onBack) {
                 props.onBack()
+
                 return
               }
+
               dialog.close()
             }}
           >
@@ -971,27 +1070,35 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
 
 function containConfirmationFocus(event: KeyboardEvent & { currentTarget: HTMLDivElement }) {
   if (event.key !== "Tab") return
+
   const controls = Array.from(
     event.currentTarget.querySelectorAll<HTMLElement>(
       'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
     ),
   ).filter((control) => control.tabIndex >= 0)
+
   if (!controls.length) return
-  const current = controls.indexOf(document.activeElement as HTMLElement)
+  const active = document.activeElement
+    const current = active instanceof HTMLElement ? controls.indexOf(active) : -1
+
   const next = event.shiftKey
     ? controls[(current <= 0 ? controls.length : current) - 1]
     : controls[(current + 1) % controls.length]
+
   event.preventDefault()
   next.focus()
 }
 
 function defaultModelID(catalog: EnterpriseProviderCatalogView | undefined, providerID: string | undefined) {
   const provider = catalog?.providers.find((item) => item.id === providerID)
+
   if (!provider) return ""
+
   if (
     catalog?.default?.providerID === provider.id &&
     provider.models.some((model) => model.id === catalog.default?.modelID)
   )
     return catalog.default.modelID
+
   return provider.models[0]?.id ?? ""
 }

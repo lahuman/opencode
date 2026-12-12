@@ -28,6 +28,7 @@ async function main() {
   process.env.OPENCODE_VERSION ??= `2.0.0-local-${Date.now()}`
   process.env.OPENCODE_DISABLE_CHANNEL_DB = "0"
   const options = selectOptions()
+
   if (process.env.OPENCODE_ENTERPRISE === "1" && options.server.type === "download")
     throw new Error("Enterprise development requires the local CLI source")
 
@@ -79,6 +80,7 @@ async function prepareDevServer(source: ServerSource) {
 async function prepareServer(source: ServerSource) {
   if (source.type === "download")
     return downloadCliToResources(source.version, windowsify("resources/opencode-cli-dev"))
+
   if (process.env.OPENCODE_ENTERPRISE !== "1") buildWebUi()
   process.env.OPENCODE_DESKTOP_CLI_DEV = join(import.meta.dirname, "../../cli")
 

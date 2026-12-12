@@ -25,11 +25,15 @@ export function createSidecarEnv(overrides: Record<string, string> = {}, runtime
     ),
     ...overrides,
   }
+
   delete env.DEBUG
   delete env.OPENCODE_ENTERPRISE_PROVIDER_CATALOG
   delete env.OPENCODE_ENTERPRISE_CREDENTIALS
+
   if (runtime.platform === "linux") delete env.LD_PRELOAD
+
   if (!runtime.packaged) env.OPENCODE_DISABLE_CHANNEL_DB = "1"
+
   return env
 }
 
@@ -47,6 +51,7 @@ export function postSidecarStartCommand(
     catalog: owner.catalog,
     credentials: owner.credentials,
   })
+
   postMessage(command)
   owner.catalog = undefined
   owner.credentials = undefined

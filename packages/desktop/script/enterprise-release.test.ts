@@ -7,6 +7,7 @@ import { validateEnterpriseBuild } from "./enterprise-build"
 import { type EnterpriseWindowsAcceptance, writeEnterpriseRelease } from "./enterprise-release"
 
 const roots: string[] = []
+
 const valid = {
   OPENCODE_ENTERPRISE: "1",
   OPENCODE_ENTERPRISE_MODELS: JSON.stringify([
@@ -19,6 +20,7 @@ const valid = {
   OPENCODE_ENTERPRISE_CATALOG_VERSION: "catalog-1",
   OPENCODE_ENTERPRISE_ALLOWED_ORIGINS: "https://llm.corp.example",
 }
+
 const empty = {
   ...valid,
   OPENCODE_ENTERPRISE_MODELS: "[]",
@@ -83,6 +85,7 @@ test("writes checksum and non-secret release metadata", async () => {
   expect(JSON.parse(metadata)).toEqual(result)
   expect(result.windowsAcceptance).toEqual([])
   expect(Object.keys(acceptance)).toEqual(["windowsVersion", "windowsBuild", "testedAt", "tester", "result"])
+
   for (const value of ["https://llm.corp.example", "credential-secret", "Authorization", "CSC_LINK"]) {
     expect(metadata).not.toContain(value)
   }
@@ -128,6 +131,7 @@ async function releaseInput(profile: ReturnType<typeof validateEnterpriseBuild>)
   const sbom = archive.replace(/\.zip$/, ".sbom.cdx.json")
   const licenses = archive.replace(/\.zip$/, ".third-party-licenses.txt")
   await Promise.all([Bun.write(archive, "portable archive"), Bun.write(sbom, "sbom"), Bun.write(licenses, "licenses")])
+
   return {
     archive,
     version: "1.17.18",

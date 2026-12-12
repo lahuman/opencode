@@ -28,6 +28,7 @@ test("rejects non-Windows and non-x64 hosts before spawning", async () => {
         env: valid,
         spawn() {
           state.spawns++
+
           return { exited: Promise.resolve(0) }
         },
       }),
@@ -46,6 +47,7 @@ test("validates enterprise inputs before spawning", async () => {
       env: { ...valid, OPENCODE_ENTERPRISE_BASE_URL: undefined },
       spawn() {
         state.spawns++
+
         return { exited: Promise.resolve(0) }
       },
     }),
@@ -56,6 +58,7 @@ test("validates enterprise inputs before spawning", async () => {
 test("runs validation, build, package, verification, git, and release in order", async () => {
   const steps: string[] = []
   let sourceChecks = 0
+
   const env = {
     ...valid,
     CSC_LINK: "csc-link-secret-marker",
@@ -72,11 +75,13 @@ test("runs validation, build, package, verification, git, and release in order",
     version: "1.17.18",
     validate(value) {
       steps.push("validate")
+
       return validateEnterpriseBuild(value)
     },
     verifySource() {
       steps.push("source")
       sourceChecks++
+
       return Promise.resolve("0123456789abcdef")
     },
     spawn(command, options) {
@@ -91,15 +96,18 @@ test("runs validation, build, package, verification, git, and release in order",
       expect(
         Object.keys(options.env).filter((key) => {
           const upper = key.toUpperCase()
+
           return upper.startsWith("CSC_") || upper.startsWith("WIN_CSC_")
         }),
       ).toEqual([])
+
       return { exited: Promise.resolve(0) }
     },
     verifyPackage(root) {
       steps.push("verify-unpacked")
       expect(root).toBe(path.resolve(import.meta.dir, "../dist/win-unpacked"))
-      return Promise.resolve({})
+
+      return Promise.resolve()
     },
     writeArchive(input) {
       steps.push("write-zip")
@@ -107,21 +115,25 @@ test("runs validation, build, package, verification, git, and release in order",
         archive: path.resolve(import.meta.dir, "../dist/chai-1.17.18-win-x64.zip"),
         root: path.resolve(import.meta.dir, "../dist/win-unpacked"),
       })
+
       return Promise.resolve()
     },
     verifyArchive(archive, root) {
       steps.push("verify-zip")
       expect(archive).toBe(path.resolve(import.meta.dir, "../dist/chai-1.17.18-win-x64.zip"))
       expect(root).toBe(path.resolve(import.meta.dir, "../dist/win-unpacked"))
-      return Promise.resolve([])
+
+      return Promise.resolve()
     },
     authenticode(executable) {
       steps.push("authenticode")
       expect(executable).toBe(path.resolve(import.meta.dir, "../dist/win-unpacked/CHAI.exe"))
+
       return Promise.resolve("NotSigned")
     },
     supplyChain({ archive }) {
       steps.push("supply-chain")
+
       return Promise.resolve({
         sbom: archive.replace(/\.zip$/, ".sbom.cdx.json"),
         licenses: archive.replace(/\.zip$/, ".third-party-licenses.txt"),
@@ -134,7 +146,8 @@ test("runs validation, build, package, verification, git, and release in order",
         version: "1.17.18",
         gitCommit: "0123456789abcdef",
       })
-      return Promise.resolve({})
+
+      return Promise.resolve()
     },
   })
 
@@ -164,6 +177,7 @@ test("returns the first nonzero exit code without spawning the package command",
     env: { ...valid },
     spawn(command) {
       commands.push(command)
+
       return { exited: Promise.resolve(commands.length === 1 ? 17 : 0) }
     },
   })
@@ -181,9 +195,9 @@ test("rejects a source revision change after packaging", async () => {
       env: valid,
       version: "1.17.18",
       spawn: () => ({ exited: Promise.resolve(0) }),
-      verifyPackage: async () => ({}),
+      verifyPackage: async () => undefined,
       writeArchive: async () => undefined,
-      verifyArchive: async () => [],
+      verifyArchive: async () => undefined,
       verifySource: async () => (++checks === 1 ? "reviewed" : "changed"),
     }),
   ).rejects.toThrow("source changed during the build")
@@ -198,6 +212,7 @@ test("returns the package exit code after a successful build", async () => {
     env: { ...valid },
     spawn(command) {
       commands.push(command)
+
       return { exited: Promise.resolve(commands.length === 1 ? 0 : 23) }
     },
   })
@@ -220,23 +235,28 @@ test("stops after an unpacked-package verification failure", async () => {
       version: "1.17.18",
       spawn(command) {
         steps.push(command[2] ?? command[1])
+
         return { exited: Promise.resolve(0) }
       },
       verifyPackage() {
         steps.push("verify-unpacked")
+
         return Promise.reject(new Error("Portable package is invalid"))
       },
       verifyArchive() {
         steps.push("verify-zip")
-        return Promise.resolve([])
+
+        return Promise.resolve()
       },
       gitCommit() {
         steps.push("git-commit")
+
         return Promise.resolve("0123456789abcdef")
       },
       release() {
         steps.push("release")
-        return Promise.resolve({})
+
+        return Promise.resolve()
       },
     }),
   ).rejects.toThrow("Portable package")
@@ -254,27 +274,33 @@ test("stops after an archive verification failure", async () => {
       version: "1.17.18",
       spawn(command) {
         steps.push(command[2] ?? command[1])
+
         return { exited: Promise.resolve(0) }
       },
       verifyPackage() {
         steps.push("verify-unpacked")
-        return Promise.resolve({})
+
+        return Promise.resolve()
       },
       writeArchive() {
         steps.push("write-zip")
+
         return Promise.resolve()
       },
       verifyArchive() {
         steps.push("verify-zip")
+
         return Promise.reject(new Error("Portable archive is invalid"))
       },
       gitCommit() {
         steps.push("git-commit")
+
         return Promise.resolve("0123456789abcdef")
       },
       release() {
         steps.push("release")
-        return Promise.resolve({})
+
+        return Promise.resolve()
       },
     }),
   ).rejects.toThrow("Portable archive")
@@ -292,27 +318,33 @@ test("stops after git revision resolution failure", async () => {
       version: "1.17.18",
       spawn(command) {
         steps.push(command[2] ?? command[1])
+
         return { exited: Promise.resolve(0) }
       },
       verifyPackage() {
         steps.push("verify-unpacked")
-        return Promise.resolve({})
+
+        return Promise.resolve()
       },
       writeArchive() {
         steps.push("write-zip")
+
         return Promise.resolve()
       },
       verifyArchive() {
         steps.push("verify-zip")
-        return Promise.resolve([])
+
+        return Promise.resolve()
       },
       gitCommit() {
         steps.push("git-commit")
+
         return Promise.reject(new Error("Unable to resolve the enterprise package git commit"))
       },
       release() {
         steps.push("release")
-        return Promise.resolve({})
+
+        return Promise.resolve()
       },
     }),
   ).rejects.toThrow("Unable to resolve")
@@ -330,26 +362,32 @@ test("stops after release metadata write failure", async () => {
       version: "1.17.18",
       spawn(command) {
         steps.push(command[2] ?? command[1])
+
         return { exited: Promise.resolve(0) }
       },
       verifyPackage() {
         steps.push("verify-unpacked")
-        return Promise.resolve({})
+
+        return Promise.resolve()
       },
       writeArchive() {
         steps.push("write-zip")
+
         return Promise.resolve()
       },
       verifyArchive() {
         steps.push("verify-zip")
-        return Promise.resolve([])
+
+        return Promise.resolve()
       },
       gitCommit() {
         steps.push("git-commit")
+
         return Promise.resolve("0123456789abcdef")
       },
       supplyChain({ archive }) {
         steps.push("supply-chain")
+
         return Promise.resolve({
           sbom: archive.replace(/\.zip$/, ".sbom.cdx.json"),
           licenses: archive.replace(/\.zip$/, ".third-party-licenses.txt"),
@@ -357,6 +395,7 @@ test("stops after release metadata write failure", async () => {
       },
       release() {
         steps.push("release")
+
         return Promise.reject(new Error("Unable to write release metadata"))
       },
     }),

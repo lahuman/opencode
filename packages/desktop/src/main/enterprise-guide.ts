@@ -9,7 +9,9 @@ type EnterpriseGuideConfig = {
 export async function readEnterpriseGuide(input: EnterpriseGuideConfig) {
   if (!input.enabled) throw new Error("Company guide is unavailable")
   const markdown = await readFile(input.path, "utf8").catch(() => undefined)
+
   if (markdown === undefined) throw new Error("Company guide could not be read")
+
   return {
     version: input.version,
     markdown,

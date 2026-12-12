@@ -11,14 +11,17 @@ import { REMOTE_SERVERS_DISABLED_MESSAGE, ServerConnection } from "@/context/ser
 describe("enterprise provider diversion", () => {
   test("chooses Company LLM without entering the ordinary auth path", () => {
     const calls: string[] = []
+
     const result = providerConnectionForMode({
       enterprise: true,
       company: () => {
         calls.push("company")
+
         return "company"
       },
       ordinary: () => {
         calls.push("auth.set")
+
         return "ordinary"
       },
     })
@@ -37,6 +40,7 @@ describe("enterprise provider diversion", () => {
 describe("enterprise default server policy", () => {
   test("rejects before platform default-server storage", async () => {
     const writes: Array<string | null> = []
+
     const result = setDefaultServerForMode({
       enterprise: true,
       key: ServerConnection.Key.make("https://remote.example.test"),
@@ -68,11 +72,13 @@ describe("enterprise server management operations", () => {
 
   test("rejects remote add validation before a health probe", async () => {
     const probes: string[] = []
+
     const result = checkRemoteServerHealthForMode({
       enterprise: true,
       server: remote.http,
       check: async (server) => {
         probes.push(server.url)
+
         return { healthy: true }
       },
     })
@@ -84,6 +90,7 @@ describe("enterprise server management operations", () => {
 
   test("rejects remote selection before close, persistence, navigation, or activation", async () => {
     const calls: string[] = []
+
     const result = selectServerForMode({
       enterprise: true,
       connection: remote,

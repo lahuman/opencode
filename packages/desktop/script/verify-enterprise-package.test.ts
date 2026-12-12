@@ -10,6 +10,7 @@ import { enterpriseModelCatalogIdentity } from "../src/main/enterprise-preflight
 import { writeEnterpriseArchive } from "./package-enterprise-win"
 
 const roots: string[] = []
+
 const required = [
   "CHAI.exe",
   "resources/opencode-cli.exe",
@@ -25,12 +26,19 @@ const required = [
   "resources/enterprise/ripgrep/UNLICENSE",
   "resources/licenses/OpenCode-LICENSE",
 ]
+
 const enterpriseGuide = await Bun.file(new URL("../resources/enterprise/company-guide.md", import.meta.url)).text()
+
 const enterpriseDefaults = JSON.stringify({ enabled_providers: ["company-llm"] })
+
 const enterpriseModels = JSON.stringify({ providers: [] })
+
 const ripgrepExecutable = "ripgrep executable"
+
 const ripgrepMIT = "MIT license"
+
 const ripgrepUnlicense = "Unlicense"
+
 const enterpriseModelCatalog = [{ id: "company-code", name: "Company Code", baseURL: "https://llm.corp.example/v1" }]
 
 const enterpriseSkillPacks = '{\n  "schemaVersion": 1,\n  "packs": []\n}\n'
@@ -239,6 +247,7 @@ test("rejects an unpacked-only regular file", async () => {
 test("rejects an extra regular file whose bytes differ", async () => {
   const root = await portableFixture()
   await writePortableFile(root, "resources/extra.dll", "unpacked payload")
+
   const archive = await archiveFixture([...required, "resources/extra.dll"], {
     "resources/extra.dll": "archive payload",
   })
@@ -497,6 +506,7 @@ test("rejects a leading-space Windows collision before canonical matching", asyn
 
 test("rejects a valid Unicode-path extra field that masks a raw drive-prefixed name", async () => {
   const rawAppEntry = "C:../../resourcesx"
+
   const archive = await archiveFixture(
     required.filter((entry) => entry !== "resources/app.asar").concat(rawAppEntry),
     { [rawAppEntry]: "application archive" },
@@ -507,6 +517,7 @@ test("rejects a valid Unicode-path extra field that masks a raw drive-prefixed n
       },
     },
   )
+
   await rewriteArchiveExtraFieldType(archive, rawAppEntry, 0x75, 0x7075)
 
   await expect(verifyEnterpriseArchive(archive)).rejects.toThrow("Portable package archive contains an unsafe entry")
@@ -517,6 +528,7 @@ test.each([
   ["Unix FIFO", 0o010644],
 ])("rejects a required archive payload marked as a %s", async (_, mode) => {
   const root = await portableFixture()
+
   const archive = await archiveFixture(
     required,
     {},
@@ -622,6 +634,7 @@ test.each([
 async function portableFixture() {
   const root = await temporaryDirectory("enterprise-portable-package-")
   await writePortableFixture(root)
+
   return root
 }
 
@@ -661,41 +674,49 @@ async function archiveFixture(
 ) {
   const root = await temporaryDirectory("enterprise-portable-archive-")
   const writer = new ZipWriter(new BlobWriter("application/zip"), { extendedTimestamp: false, ...writerOptions })
+
   for (const entry of entries) {
     await writer.add(
       entry,
       entry.endsWith("/")
         ? undefined
-        : new TextReader(contents[entry] ?? portableContents[entry] ?? "portable content"),
+        : new TextReader(contents[entry] ?? portableContents.get(entry) ?? "portable content"),
       { msDosCompatible: true, ...options[entry] },
     )
   }
+
   const archive = path.join(root, "chai-1.17.18-win-x64.zip")
   await Bun.write(archive, await writer.close())
+
   return archive
 }
 
 async function temporaryDirectory(prefix: string) {
   const root = await mkdtemp(path.join(await realpath(tmpdir()), prefix))
   roots.push(root)
+
   return root
 }
 
 async function rewriteArchiveEntryName(archive: string, source: string, target: string) {
   const sourceBytes = new TextEncoder().encode(source)
   const targetBytes = new TextEncoder().encode(target)
+
   if (sourceBytes.byteLength !== targetBytes.byteLength)
     throw new Error("Archive entry names must have the same length")
   const bytes = new Uint8Array(await Bun.file(archive).arrayBuffer())
+
   for (let index = 0; index <= bytes.byteLength - sourceBytes.byteLength; index++) {
     if (sourceBytes.every((byte, offset) => bytes[index + offset] === byte)) bytes.set(targetBytes, index)
   }
+
   await Bun.write(archive, bytes)
 }
 
 async function rewriteLocalEntryName(archive: string, source: string, target: string) {
   const sourceBytes = new TextEncoder().encode(source)
   const targetBytes = new TextEncoder().encode(target)
+
   if (sourceBytes.byteLength !== targetBytes.byteLength)
     throw new Error("Archive entry names must have the same length")
   await rewriteLocalHeader(archive, source, (view, offset) => {
@@ -731,14 +752,17 @@ async function insertLocalExtraField(archive: string, name: string, type: number
   const endOffset = originalEndOffset + extra.byteLength
   const centralOffset = view.getUint32(originalEndOffset + 16, true) + extra.byteLength
   resultView.setUint32(endOffset + 16, centralOffset, true)
+
   for (let central = centralOffset; central < endOffset; ) {
     const centralNameLength = resultView.getUint16(central + 28, true)
     const centralExtraLength = resultView.getUint16(central + 30, true)
     const centralCommentLength = resultView.getUint16(central + 32, true)
+
     if (resultView.getUint32(central + 42, true) > offset)
       resultView.setUint32(central + 42, resultView.getUint32(central + 42, true) + extra.byteLength, true)
     central += 46 + centralNameLength + centralExtraLength + centralCommentLength
   }
+
   await Bun.write(archive, result)
 }
 
@@ -746,15 +770,18 @@ function localHeaderOffset(bytes: Uint8Array, name: string) {
   const view = new DataView(bytes.buffer)
   const target = new TextEncoder().encode(name)
   const end = endOfCentralDirectoryOffset(bytes)
+
   for (let offset = view.getUint32(end + 16, true); offset < end; ) {
     if (view.getUint32(offset, true) !== 0x02014b50) break
     const nameLength = view.getUint16(offset + 28, true)
     const extraLength = view.getUint16(offset + 30, true)
     const commentLength = view.getUint16(offset + 32, true)
+
     if (nameLength === target.byteLength && target.every((byte, index) => bytes[offset + 46 + index] === byte))
       return view.getUint32(offset + 42, true)
     offset += 46 + nameLength + extraLength + commentLength
   }
+
   throw new Error(`Archive does not contain ${name}`)
 }
 
@@ -829,6 +856,7 @@ async function extendFirstCentralRecordExtraField(archive: string) {
 
 function endOfCentralDirectoryOffset(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer)
+
   for (let offset = bytes.byteLength - 22; offset >= Math.max(0, bytes.byteLength - 22 - 0xffff); offset--) {
     if (
       view.getUint32(offset, true) === 0x06054b50 &&
@@ -836,6 +864,7 @@ function endOfCentralDirectoryOffset(bytes: Uint8Array) {
     )
       return offset
   }
+
   throw new Error("Archive does not contain an end of central directory record")
 }
 
@@ -846,6 +875,7 @@ function unicodePathExtraField(rawName: string, filename: string) {
   data[0] = 1
   new DataView(data.buffer).setUint32(1, crc32(raw), true)
   data.set(name, 5)
+
   return data
 }
 
@@ -864,17 +894,21 @@ function localFileRecord(filename: string, contents: string) {
   view.setUint16(26, name.byteLength, true)
   record.set(name, 30)
   record.set(data, 30 + name.byteLength)
+
   return record
 }
 
 function crc32(input: Uint8Array) {
   let value = 0xffffffff
+
   for (const byte of input) {
     value ^= byte
+
     for (let bit = 0; bit < 8; bit++) {
       value = (value >>> 1) ^ (value & 1 ? 0xedb88320 : 0)
     }
   }
+
   return (value ^ 0xffffffff) >>> 0
 }
 
@@ -882,26 +916,32 @@ async function rewriteArchiveExtraFieldType(archive: string, name: string, sourc
   const bytes = new Uint8Array(await Bun.file(archive).arrayBuffer())
   const view = new DataView(bytes.buffer)
   const rawName = new TextEncoder().encode(name)
+
   for (let offset = 0; offset <= bytes.byteLength - 46; offset++) {
     const signature = view.getUint32(offset, true)
     const central = signature === 0x02014b50
     const local = signature === 0x04034b50
+
     if (!central && !local) continue
     const nameOffset = offset + (central ? 46 : 30)
     const nameLength = view.getUint16(offset + (central ? 28 : 26), true)
     const extraLength = view.getUint16(offset + (central ? 30 : 28), true)
+
     if (!rawName.every((byte, index) => bytes[nameOffset + index] === byte) || nameLength !== rawName.byteLength)
       continue
+
     for (let extra = nameOffset + nameLength; extra < nameOffset + nameLength + extraLength; ) {
       const length = view.getUint16(extra + 2, true)
+
       if (view.getUint16(extra, true) === source) view.setUint16(extra, target, true)
       extra += 4 + length
     }
   }
+
   await Bun.write(archive, bytes)
 }
 
-const portableContents: Record<string, string> = {
+const portableContents = new Map(Object.entries({
   "CHAI.exe": "portable executable",
   "resources/opencode-cli.exe": "compiled CLI",
   "resources/opencode-cli.version": "2.0.30",
@@ -915,11 +955,12 @@ const portableContents: Record<string, string> = {
   "resources/enterprise/ripgrep/LICENSE-MIT": ripgrepMIT,
   "resources/enterprise/ripgrep/UNLICENSE": ripgrepUnlicense,
   "resources/licenses/OpenCode-LICENSE": "MIT License\n",
-}
+}))
 
 function enterpriseManifest() {
   const digest = (value: string) => createHash("sha256").update(value).digest("hex")
   const identity = enterpriseModelCatalogIdentity(enterpriseModelCatalog)
+
   return `${JSON.stringify(
     {
       schemaVersion: 3,

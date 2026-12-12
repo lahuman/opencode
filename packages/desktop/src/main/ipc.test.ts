@@ -35,11 +35,13 @@ describe("enterprise guide IPC", () => {
       stdout: "pipe",
       stderr: "pipe",
     })
+
     const [exitCode, stdout, stderr] = await Promise.all([
       child.exited,
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),
     ])
+
     expect(stderr).toBe("")
     expect(exitCode).toBe(0)
     expect(stdout).not.toContain("private-ipc-secret")
@@ -70,11 +72,13 @@ describe("enterprise guide IPC", () => {
 
   test("rejects read failures without exposing the resolved guide path", async () => {
     const path = join(tmpdir(), "private-enterprise", "company-guide.md")
+
     const failure = await readEnterpriseGuide({ enabled: true, path, version: "2026.07" }).catch(
-      (error: unknown) => error,
+      (cause: unknown) => cause,
     )
 
     expect(failure).toBeInstanceOf(Error)
+
     if (!(failure instanceof Error)) return
     expect(failure.message).toBe("Company guide could not be read")
     expect(failure.message).not.toContain(path)

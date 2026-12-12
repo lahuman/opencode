@@ -16,6 +16,7 @@ export function SettingsSkills() {
   const dialog = useDialog()
   const [pending, setPending] = createSignal<string>()
   const [error, setError] = createSignal<string>()
+
   const [packs, { mutate }] = createResource(() => platform.enterprise?.skillPacks() ?? Promise.resolve([]), {
     initialValue: [],
   })
@@ -87,6 +88,7 @@ export function SettingsSkills() {
 
 function DialogSkillPackRestart(props: { name: string; cancel(): void; confirm(): void }) {
   const language = useLanguage()
+
   return (
     <Dialog fit>
       <DialogHeader hideClose>
@@ -112,11 +114,13 @@ export function requestSkillPackConfirmation(
 ) {
   return new Promise<boolean>((resolve) => {
     const settled = { value: false }
+
     const complete = (value: boolean) => {
       if (settled.value) return
       settled.value = true
       resolve(value)
     }
+
     show(
       {
         cancel: () => complete(false),
@@ -132,24 +136,30 @@ export async function updateSkillPack<T>(input: {
   pending: (value: boolean) => void
   update: () => Promise<T>
   complete: (value: T) => void
-  fail: (failure: unknown) => void
+  fail: (cause: unknown) => void
 }) {
   if (!(await input.confirm())) return false
   input.pending(true)
+
   try {
     input.complete(await input.update())
+
     return true
   } catch (failure) {
     input.fail(failure)
+
     return false
   } finally {
     input.pending(false)
   }
 }
 
-export function skillPackFailureKey(failure: unknown) {
-  const code = failure instanceof Error ? failure.message : String(failure)
+export function skillPackFailureKey(cause: unknown) {
+  const code = cause instanceof Error ? cause.message : String(cause)
+
   if (code.includes("restart_failed_recovery_failed")) return "settings.skills.error.recoveryFailed" as const
+
   if (code.includes("restart_failed_rolled_back")) return "settings.skills.error.rolledBack" as const
+
   return "settings.skills.error.generic" as const
 }

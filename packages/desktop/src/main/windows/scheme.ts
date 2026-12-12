@@ -12,9 +12,11 @@ export function loadWindow(win: BrowserWindow, html: string) {
   if (devUrl) {
     if (ENTERPRISE_ENABLED) {
       const url = new URL(devUrl)
+
       if (!["http:", "https:"].includes(url.protocol) || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
         throw new Error("Enterprise development renderer must use loopback")
     }
+
     void win.loadURL(new URL(html, devUrl).toString())
 
     return
@@ -40,9 +42,11 @@ export function isRendererUrl(value?: string, html = false) {
 export function isTrustedRendererDocument(value: string) {
   if (!URL.canParse(value)) return false
   const url = new URL(value)
+
   if (url.username || url.password || url.search) return false
   const dev = electron.app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
   const expected = new URL(dev ? new URL("index.html", dev) : `${rendererProtocol}://${rendererHost}/index.html`)
+
   return url.protocol === expected.protocol && url.host === expected.host && url.pathname === expected.pathname
 }
 

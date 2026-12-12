@@ -1,3 +1,4 @@
+import { isObject, isString } from "effect/Predicate"
 import { createServer } from "node:http"
 
 // A real HTTP/1.1 connection is required: Playwright routing and in-memory fetches
@@ -5,15 +6,20 @@ import { createServer } from "node:http"
 export async function createSessionHttpServer() {
   const requests: Array<{ method: string; path: string; body: unknown; contentType?: string }> = []
   const sessions = new Map<string, unknown>()
+
   const server = createServer(async (request, response) => {
     response.setHeader("access-control-allow-origin", "*")
     response.setHeader("access-control-allow-headers", "content-type")
     response.setHeader("access-control-allow-methods", "GET, POST, OPTIONS")
+
     if (request.method === "OPTIONS") {
       response.writeHead(204).end()
+
       return
     }
+
     const chunks: Buffer[] = []
+
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body: unknown = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined
     const pathname = request.url ?? "/"
@@ -24,25 +30,31 @@ export async function createSessionHttpServer() {
       contentType: request.headers["content-type"],
     })
     response.setHeader("content-type", "application/json")
+
     if (
       request.method === "POST" &&
       pathname === "/api/session" &&
       body &&
-      typeof body === "object" &&
+      isObject(body) &&
       "id" in body &&
-      typeof body.id === "string"
+      isString(body.id)
     ) {
       sessions.set(body.id, body)
       response.end(JSON.stringify({ data: body }))
+
       return
     }
+
     const stored = sessions.get(pathname.slice("/api/session/".length))
     response.statusCode = stored ? 200 : 404
     response.end(JSON.stringify({ data: stored }))
   })
+
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
   const address = server.address()
-  if (!address || typeof address === "string") throw new Error("Missing HTTP test server address")
+
+  if (!address || isString(address)) throw new Error("Missing HTTP test server address")
+
   return {
     url: `http://127.0.0.1:${address.port}`,
     requests,

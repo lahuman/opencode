@@ -28,6 +28,7 @@ describe("company guide command", () => {
 
   test("opens the local guide returned by the enterprise platform", async () => {
     const opened: { version: string; markdown: string }[] = []
+
     const command = createCompanyGuideCommand({
       title: "CHAI AI 가이드",
       enterprise: {
@@ -55,6 +56,7 @@ describe("company guide command", () => {
   test("reports read failures without opening a dialog", async () => {
     const opened: { version: string; markdown: string }[] = []
     let failures = 0
+
     const command = createCompanyGuideCommand({
       title: "CHAI AI 가이드",
       enterprise: {

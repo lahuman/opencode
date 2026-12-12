@@ -110,6 +110,7 @@ test("keeps active drafts outside version backups and restores", async () => {
     appVersion: "2.0.0",
     now: new Date("2026-07-17T00:00:00.000Z"),
   })
+
   const backup = join(fixture.root, "enterprise-backups", result.backupID!)
   expect(await Bun.file(join(backup, "drafts.sqlite")).exists()).toBeFalse()
   expect(await Bun.file(join(backup, "drafts.sqlite-wal")).exists()).toBeFalse()
@@ -134,13 +135,16 @@ test("rejects downgrades and malformed metadata without changing durable files",
   const downgrade = await stateFailure(() =>
     prepareEnterpriseState({ enabled: true, userData: fixture.root, appVersion: "2.9.0", now: fixture.now }),
   )
+
   expect(downgrade.kind).toBe("downgrade")
   expect(await readFile(join(fixture.root, "durable.dat"), "utf8")).toBe("keep-me")
 
   await Bun.write(join(fixture.root, "enterprise-state.json"), "{ invalid private-path-marker")
+
   const invalid = await stateFailure(() =>
     prepareEnterpriseState({ enabled: true, userData: fixture.root, appVersion: "3.0.1", now: fixture.now }),
   )
+
   expect(invalid.kind).toBe("metadata_invalid")
   expect(invalid.message).not.toContain("private-path-marker")
 })
@@ -202,6 +206,7 @@ test("blocks a restart after an interrupted upgrade until its journaled backup i
   const interrupted = await stateFailure(() =>
     prepareEnterpriseState({ enabled: true, userData: fixture.root, appVersion: "2.0.0" }),
   )
+
   expect(interrupted.kind).toBe("recovery_required")
 
   await restoreEnterpriseBackup({
@@ -219,6 +224,7 @@ test("blocks a restart after an interrupted upgrade until its journaled backup i
 
 async function stateFixture() {
   const root = await mkdtemp(join(tmpdir(), "enterprise-state-"))
+
   return {
     root,
     now: new Date("2026-07-16T00:00:00.000Z"),
@@ -226,12 +232,13 @@ async function stateFixture() {
   }
 }
 
-async function stateFailure(run: () => Promise<unknown>) {
+async function stateFailure<T>(run: () => Promise<T>) {
   try {
     await run()
   } catch (error) {
     if (error instanceof EnterpriseStateError) return error
     throw error
   }
+
   throw new Error("Expected enterprise state operation to fail")
 }

@@ -24,13 +24,17 @@ type SaveFilePickerOptions = { title?: string; defaultPath?: string }
 type PlatformName = "web" | "desktop"
 
 type DesktopOS = "macos" | "windows" | "linux"
+
 export type EnterpriseModelRef = { providerID: string; modelID: string }
+
 export type EnterpriseProviderModel = { id: string }
+
 export type EnterpriseProvider = {
   id: string
   baseURL: string
   models: EnterpriseProviderModel[]
 }
+
 export type EnterpriseProviderCatalogView = {
   schemaVersion: 1
   default?: EnterpriseModelRef
@@ -44,7 +48,9 @@ export type EnterpriseProviderCatalogView = {
     }
   >
 }
+
 export type CredentialReplacement = { apiKey?: string; headers: Record<string, string> }
+
 export type EnterpriseProviderErrorCode =
   | "restart_failed_rolled_back"
   | "restart_failed_recovery_failed"

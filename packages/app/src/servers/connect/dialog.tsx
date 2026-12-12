@@ -26,6 +26,7 @@ type DialogLifecycle = Pick<
 export const DialogServer: typeof RemoteDialogServer = (props) => {
   const platform = usePlatform()
   const language = useLanguage()
+
   if (platform.enterprise)
     return (
       <Dialog>
@@ -37,6 +38,7 @@ export const DialogServer: typeof RemoteDialogServer = (props) => {
         </DialogBody>
       </Dialog>
     )
+
   return <RemoteDialogServer {...props} />
 }
 

@@ -3,11 +3,14 @@ import { createEnterpriseBridge, type EnterpriseAPI } from "../shared/enterprise
 
 test("forwards ID-only provider and model operations through the private enterprise bridge", async () => {
   const calls: { method: keyof EnterpriseAPI; args: unknown[] }[] = []
+
   const bridge = createEnterpriseBridge((method, args) => {
     calls.push({ method, args })
+
     // SAFETY: this dispatch test observes arguments only and does not consume response data.
     return Promise.resolve(undefined) as ReturnType<EnterpriseAPI[typeof method]>
   })
+
   const provider = { id: "provider", baseURL: "https://provider.example/v1", models: [{ id: "model" }] }
   const credentials = { apiKey: "private-test-key", headers: {} }
   await bridge.providerCatalog()

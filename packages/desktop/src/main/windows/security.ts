@@ -6,6 +6,7 @@ import { isRendererUrl, isTrustedRendererDocument } from "./scheme"
 import { ENTERPRISE_PROFILE, enterpriseRendererRequestAllowed, enterpriseContentSecurityPolicy } from "../../enterprise"
 
 const rendererPermissions = new Set(["clipboard-sanitized-write", "notifications"])
+
 const enterpriseSessions = new WeakSet<Electron.Session>()
 
 const rendererDocument = (url?: string) =>
@@ -89,16 +90,20 @@ export function receivesPluginPort(win: { isDestroyed(): boolean; webContents: {
   return !win.isDestroyed() && !win.webContents.isDestroyed() && isRendererUrl(win.webContents.mainFrame.url)
 }
 
-export function wireNavigationPolicy(win: BrowserWindow, openExternalURL: (url: string) => unknown) {
+export function wireNavigationPolicy(win: BrowserWindow, openExternalURL: (url: string) => void) {
   if (ENTERPRISE_PROFILE.enabled) {
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
+
     const guard = (event: Electron.Event, url: string) => {
       if (!rendererDocument(url)) event.preventDefault()
     }
+
     win.webContents.on("will-navigate", guard)
     win.webContents.on("will-redirect", guard)
+
     return
   }
+
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (!isRendererUrl(url)) openExternalURL(url)
 
@@ -124,6 +129,7 @@ export function wireRendererHeaders(win: BrowserWindow) {
     })
     enterpriseSessions.add(win.webContents.session)
   }
+
   const session = win.webContents.session
 
   if (wiredHeaderSessions.has(session)) return
@@ -154,6 +160,7 @@ export function wireRendererHeaders(win: BrowserWindow) {
     const responseHeaders = details.responseHeaders ?? {}
     addRendererHeaders(responseHeaders, { document: isRendererUrl(details.url, true) })
     const csp = isRendererUrl(details.url, true) && enterpriseContentSecurityPolicy(ENTERPRISE_PROFILE)
+
     if (csp) upsertHeader(responseHeaders, "Content-Security-Policy", [csp])
     callback({ responseHeaders })
   })

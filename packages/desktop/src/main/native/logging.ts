@@ -1,3 +1,5 @@
+import { isString } from "effect/Predicate"
+
 export * as DesktopLogging from "./logging"
 
 import log from "electron-log/main.js"
@@ -70,11 +72,13 @@ const serviceLayer = Layer.effect(
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     yield* initLogging(fs, path).pipe(Effect.orDie)
+
     // Old run directories go away in the background; listing them is not worth a wait at startup.
     if (run) {
       const clean = cleanup(fs, path).pipe(Effect.catch(() => Effect.void))
       yield* Effect.forkScoped(ENTERPRISE_ENABLED ? clean.pipe(Effect.repeat(Schedule.spaced("10 seconds"))) : clean)
     }
+
     marks.logging = Date.now()
     yield* Effect.logInfo("app starting", {
       version: VERSION,
@@ -258,12 +262,15 @@ function initLogging(fs: FileSystem.FileSystem, path: Path.Path) {
     const persistent = ENTERPRISE_ENABLED
       ? yield* Effect.promise(async () => {
           const { enterpriseDesktop } = await import("../lifecycle/enterprise")
+
           return (await enterpriseDesktop()).verified
         })
       : true
+
     if (persistent) yield* initRunDirectory(fs, path)
     yield* Effect.sync(() => {
       log.transports.file.maxSize = 5 * 1024 * 1024
+
       if (!persistent) log.transports.file.level = false
       log.transports.file.resolvePathFn = (_vars, message) =>
         path.join(
@@ -271,12 +278,14 @@ function initLogging(fs: FileSystem.FileSystem, path: Path.Path) {
           `${safeLogName(message?.scope ?? (message?.variables?.processType === "renderer" ? "renderer" : "main"))}.log`,
         )
       log.initialize({ preload: false, spyRendererConsole: true })
+
       if (ENTERPRISE_ENABLED)
         log.hooks.push((message) => {
           const secrets = [
             ...enterpriseSecrets,
-            ...Object.values(process.env).filter((value): value is string => typeof value === "string"),
+            ...Object.values(process.env).filter((value): value is string => isString(value)),
           ]
+
           return {
             ...message,
             scope: "enterprise-support",
@@ -288,8 +297,9 @@ function initLogging(fs: FileSystem.FileSystem, path: Path.Path) {
   })
 }
 
-function sanitizeEnterpriseLogItem(item: unknown, secrets: string[]) {
-  if (typeof item === "string") return redactEnterpriseSupportText(item, secrets)
+function sanitizeEnterpriseLogItem<T>(item: T, secrets: string[]) {
+  if (isString(item)) return redactEnterpriseSupportText(item, secrets)
+
   try {
     return redactEnterpriseSupportMetadata({ value: item }, secrets).value
   } catch {
@@ -339,14 +349,18 @@ function exportEnterpriseSupport(fs: FileSystem.FileSystem, path: Path.Path) {
   return Effect.gen(function* () {
     const { enterpriseDesktop } = yield* Effect.promise(() => import("../lifecycle/enterprise"))
     const enterprise = yield* Effect.promise(enterpriseDesktop)
+
     const secrets = [
       ...enterpriseSecrets,
-      ...Object.values(process.env).filter((value): value is string => typeof value === "string"),
+      ...Object.values(process.env).filter((value): value is string => isString(value)),
     ]
+
     const logs = (yield* collect(fs, path, root, "logs")).filter((entry) =>
       entry.path.endsWith("enterprise-support.log"),
     )
+
     const files = ["manifest.json", ...logs.map((entry) => entry.name)]
+
     const preview = yield* Effect.promise(() =>
       dialog.showMessageBox({
         type: "info",
@@ -358,7 +372,9 @@ function exportEnterpriseSupport(fs: FileSystem.FileSystem, path: Path.Path) {
         noLink: true,
       }),
     )
+
     if (preview.response !== 0) throw new Error(nativeT("desktop.enterprise.support.canceled"))
+
     const selected = yield* Effect.promise(() =>
       dialog.showSaveDialog({
         title: nativeT("desktop.enterprise.support.title"),
@@ -366,7 +382,9 @@ function exportEnterpriseSupport(fs: FileSystem.FileSystem, path: Path.Path) {
         filters: [{ name: nativeT("desktop.enterprise.support.format"), extensions: ["zip"] }],
       }),
     )
+
     if (selected.canceled || !selected.filePath) throw new Error(nativeT("desktop.enterprise.support.canceled"))
+
     const manifest = createEnterpriseSupportManifest({
       appVersion: app.getVersion(),
       osBuild: `${process.platform} ${release()} ${process.arch}`,
@@ -374,6 +392,7 @@ function exportEnterpriseSupport(fs: FileSystem.FileSystem, path: Path.Path) {
       readiness: yield* Effect.promise(() => enterprise.api.readiness()),
       files,
     })
+
     yield* writeZip(fs, selected.filePath, [
       { name: "manifest.json", data: Buffer.from(JSON.stringify(manifest, null, 2)) },
       ...(yield* Effect.forEach(logs, (entry) =>
@@ -385,6 +404,7 @@ function exportEnterpriseSupport(fs: FileSystem.FileSystem, path: Path.Path) {
       )),
     ])
     yield* Effect.sync(() => shell.showItemInFolder(selected.filePath!))
+
     return selected.filePath
   })
 }
@@ -437,17 +457,22 @@ function cleanup(fs: FileSystem.FileSystem, path: Path.Path) {
         }).pipe(Effect.catch(() => Effect.void)),
       { discard: true },
     )
+
     if (!ENTERPRISE_ENABLED) return
+
     const files = (yield* Effect.forEach(yield* fs.readDirectory(dir, { recursive: true }), (entry) =>
       Effect.gen(function* () {
         const file = path.join(dir, entry)
         const info = yield* fs.stat(file)
+
         if (info.type !== "File") return undefined
+
         return { file, size: Number(info.size), modified: Option.getOrElse(info.mtime, () => new Date(0)).getTime() }
       }).pipe(Effect.orElseSucceed(() => undefined)),
     ))
       .filter((file) => file !== undefined)
       .sort((a, b) => a.modified - b.modified)
+
     yield* Effect.reduce(
       files,
       () => files.reduce((size, file) => size + file.size, 0),

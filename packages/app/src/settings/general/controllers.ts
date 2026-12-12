@@ -156,6 +156,7 @@ export function createAppearanceSettingsController() {
   const platform = usePlatform()
   const language = useLanguage()
   const theme = useTheme()
+
   const themes = createMemo(() =>
     theme.ids().map((id) => ({
       id,

@@ -43,11 +43,14 @@ export type EnterpriseReleaseMetadataV3 = {
 
 export async function writeEnterpriseRelease(input: EnterpriseReleaseInput): Promise<EnterpriseReleaseMetadataV3> {
   const models = enterpriseModelCatalogIdentity(input.profile.models)
+
   if (!validEnterpriseModelDefault(models.modelIDs, input.profile.defaultModelID)) {
     throw new Error("Enterprise release model catalog is invalid")
   }
+
   const sha256 = await hash(input.archive)
   const artifact = path.basename(input.archive)
+
   const metadata = {
     schemaVersion: 3,
     appVersion: input.version,
@@ -66,13 +69,17 @@ export async function writeEnterpriseRelease(input: EnterpriseReleaseInput): Pro
     sbom: { file: path.basename(input.sbom), sha256: await hash(input.sbom) },
     thirdPartyLicenses: { file: path.basename(input.licenses), sha256: await hash(input.licenses) },
   } satisfies EnterpriseReleaseMetadataV3
+
   await Bun.write(`${input.archive}.sha256`, `${sha256}  ${artifact}\n`)
   await Bun.write(input.archive.replace(/\.zip$/, ".release.json"), `${JSON.stringify(metadata, null, 2)}\n`)
+
   return metadata
 }
 
 async function hash(file: string) {
   const hasher = new Bun.CryptoHasher("sha256")
+
   for await (const chunk of Bun.file(file).stream()) hasher.update(chunk)
+
   return hasher.digest("hex")
 }

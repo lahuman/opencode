@@ -111,6 +111,7 @@ async function serve(request: Request, rendererRoot: string, assets: Pick<typeof
   }
 
   const pathname = decodeRendererPath(url.pathname)
+
   if (pathname === undefined) return rejectRendererRequest("invalid-encoding")
   const file = path.resolve(rendererRoot, `.${pathname}`)
   const rel = path.relative(rendererRoot, file)
@@ -143,6 +144,7 @@ function addDocumentPolicy(response: Response, file: string) {
   const headers = new Headers(response.headers)
   headers.set(documentPolicyHeader, jsCallStacksDocumentPolicy)
   const csp = enterpriseContentSecurityPolicy(ENTERPRISE_PROFILE)
+
   if (csp) headers.set("Content-Security-Policy", csp)
 
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
@@ -158,5 +160,6 @@ function decodeRendererPath(value: string) {
 
 function rejectRendererRequest(reason: string) {
   report("warning", "rejected renderer asset request", { reason, status: 404 })
+
   return new Response("Not found", { status: 404 })
 }

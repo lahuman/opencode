@@ -4,6 +4,7 @@ import { createDialogFocusManager } from "./dialog-focus"
 function harness() {
   const target = { connected: true, focused: 0 }
   const frames: (() => void)[] = []
+
   const manager = createDialogFocusManager({
     active: () => ({
       get isConnected() {
@@ -13,6 +14,7 @@ function harness() {
     }),
     schedule: (run) => frames.push(run),
   })
+
   return { target, frames, manager }
 }
 
@@ -55,6 +57,7 @@ test("preserves the original opener when a root dialog is replaced", () => {
       this.focused++
     },
   }
+
   const second = {
     isConnected: true,
     focused: 0,
@@ -62,8 +65,10 @@ test("preserves the original opener when a root dialog is replaced", () => {
       this.focused++
     },
   }
+
   const state = { active: first }
   const frames: (() => void)[] = []
+
   const manager = createDialogFocusManager({
     active: () => state.active,
     schedule: (run) => frames.push(run),

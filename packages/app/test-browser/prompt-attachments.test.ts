@@ -8,10 +8,12 @@ describe("prompt attachment session ownership", () => {
     await createRoot(async (dispose) => {
       const sessions = { A: createMemoryComposerState(), B: createMemoryComposerState() }
       let active: "A" | "B" = "A"
+
       const attachments = attachmentsFor({
         capture: () => sessions[active].capture(),
         editor: () => document.createElement("div"),
       })
+
       const pending = attachments.addAttachments([new File([new Uint8Array(1024 * 1024)], "a.png", { type: "image/png" })])
 
       active = "B"
@@ -27,10 +29,12 @@ describe("prompt attachment session ownership", () => {
     await createRoot(async (dispose) => {
       const prompt = createMemoryComposerState()
       let editor: HTMLDivElement | undefined = document.createElement("div")
+
       const attachments = attachmentsFor({
         capture: prompt.capture,
         editor: () => editor,
       })
+
       const pending = attachments.addAttachments([new File([new Uint8Array(1024 * 1024)], "a.png", { type: "image/png" })])
 
       editor = undefined
@@ -45,10 +49,12 @@ describe("prompt attachment session ownership", () => {
     await createRoot(async (dispose) => {
       const sessions = { A: createMemoryComposerState(), B: createMemoryComposerState() }
       let active: "A" | "B" = "A"
+
       const attachments = attachmentsFor({
         capture: () => sessions[active].capture(),
         editor: () => document.createElement("div"),
       })
+
       const pending = attachments.addAttachments([
         new File([new Uint8Array(1024 * 1024)], "first.png", { type: "image/png" }),
         new File([new Uint8Array(1024 * 1024)], "second.png", { type: "image/png" }),
@@ -68,11 +74,13 @@ describe("prompt attachment session ownership", () => {
       const sessions = { A: createMemoryComposerState(), B: createMemoryComposerState() }
       const read = Promise.withResolvers<File | null>()
       let active: "A" | "B" = "A"
+
       const attachments = attachmentsFor({
         capture: () => sessions[active].capture(),
         editor: () => document.createElement("div"),
         readClipboardImage: () => read.promise,
       })
+
       const pending = attachments.handlePaste(new ClipboardEvent("paste", { clipboardData: new DataTransfer() }))
 
       active = "B"

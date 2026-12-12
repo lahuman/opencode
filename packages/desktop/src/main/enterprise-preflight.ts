@@ -1,3 +1,4 @@
+import { isObject, isString } from "effect/Predicate"
 import { createHash } from "node:crypto"
 import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -15,7 +16,9 @@ const resourceNames = [
 ] as const
 
 type ResourceName = (typeof resourceNames)[number]
+
 export type EnterpriseManifestResources = Record<ResourceName, string>
+
 type EnterpriseManifestProfile = {
   models: { id: string; name: string; baseURL: string }[]
   defaultModelID: string
@@ -63,7 +66,9 @@ export class EnterprisePreflightError extends Error {
 
 export async function createEnterpriseManifest(input: ManifestInput): Promise<EnterpriseManifestV3> {
   const catalog = enterpriseModelCatalogIdentity(input.profile.models)
+
   if (!validEnterpriseModelDefault(catalog.modelIDs, input.profile.defaultModelID)) invalidManifest()
+
   return {
     schemaVersion: 3,
     appVersion: requireText(input.appVersion),
@@ -74,6 +79,7 @@ export async function createEnterpriseManifest(input: ManifestInput): Promise<En
     modelIDs: catalog.modelIDs,
     modelCatalogSHA256: catalog.sha256,
     allowedOrigins: normalizeOrigins(input.profile.allowedOrigins),
+    // SAFETY: Each required resource name contributes one digest to this map.
     resources: Object.fromEntries(
       await Promise.all(
         resourceNames.map(async (name) => [name, hash(await readFile(input.resources[name]))] as const),
@@ -87,26 +93,32 @@ export async function writeEnterpriseManifest(path: string, manifest: Enterprise
 }
 
 export async function verifyEnterpriseManifest(input: ManifestInput & { manifest: string }) {
-  const raw = await readFile(input.manifest, "utf8").catch((error: unknown) => {
-    if (isMissing(error)) {
+  const raw = await readFile(input.manifest, "utf8").catch((cause: unknown) => {
+    if (isMissing(cause)) {
       throw new EnterprisePreflightError("manifest_missing", "Enterprise package manifest is missing")
     }
+
     throw new EnterprisePreflightError("manifest_invalid", "Enterprise package manifest could not be read")
   })
+
   const resources = await Promise.all(
     resourceNames.map(async (name) => {
-      const bytes = await readFile(input.resources[name]).catch((error: unknown) => {
-        if (isMissing(error)) {
+      const bytes = await readFile(input.resources[name]).catch((cause: unknown) => {
+        if (isMissing(cause)) {
           throw new EnterprisePreflightError("resource_missing", "Enterprise package resource is missing")
         }
+
         throw new EnterprisePreflightError("resource_mismatch", "Enterprise package resource verification failed")
       })
+
       return [name, bytes] as const
     }),
   )
+
   if (resources.find(([name]) => name === "ripgrep/rg.exe")?.[1].byteLength === 0) {
     throw new EnterprisePreflightError("resource_mismatch", "Enterprise package resource verification failed")
   }
+
   const manifest = verifyEnterpriseManifestContents({
     manifest: raw,
     resources: {
@@ -119,6 +131,7 @@ export async function verifyEnterpriseManifest(input: ManifestInput & { manifest
       "skill-packs.json": resources[6][1],
     },
   })
+
   const expected = {
     appVersion: input.appVersion,
     defaultsVersion: input.profile.defaultsVersion,
@@ -128,6 +141,7 @@ export async function verifyEnterpriseManifest(input: ManifestInput & { manifest
     ...enterpriseModelCatalogIdentity(input.profile.models),
     allowedOrigins: normalizeOrigins(input.profile.allowedOrigins),
   }
+
   if (
     manifest.appVersion !== expected.appVersion ||
     manifest.defaultsVersion !== expected.defaultsVersion ||
@@ -152,6 +166,7 @@ export function runEnterprisePreflight(input: {
   enterpriseDir: string
 }) {
   if (!input.profile.enabled) return Promise.resolve(undefined)
+
   return Promise.all([
     verifyEnterpriseManifest({
       manifest: join(input.enterpriseDir, "enterprise-manifest.json"),
@@ -183,9 +198,11 @@ export function verifyEnterpriseManifestContents(input: {
   resources: Record<ResourceName, Uint8Array>
 }) {
   const manifest = decodeManifest(input.manifest)
+
   if (resourceNames.some((name) => hash(input.resources[name]) !== manifest.resources[name])) {
     throw new EnterprisePreflightError("resource_mismatch", "Enterprise package resource verification failed")
   }
+
   return manifest
 }
 
@@ -197,39 +214,49 @@ function decodeManifest(raw: string): EnterpriseManifestV3 {
       throw new EnterprisePreflightError("manifest_invalid", "Enterprise package manifest is invalid")
     }
   })()
-  if (!isRecord(value) || !hasExactKeys(value, [...manifestKeys])) invalidManifest()
+
+  if (!isObject(value) || !hasExactKeys(Object.keys(value), [...manifestKeys])) invalidManifest()
+
   if (value.schemaVersion !== 3) invalidManifest()
-  if (!Array.isArray(value.allowedOrigins) || value.allowedOrigins.some((origin) => typeof origin !== "string"))
+
+  if (!Array.isArray(value.allowedOrigins) || !value.allowedOrigins.every(isString))
     invalidManifest()
-  const allowedOrigins = value.allowedOrigins as string[]
-  if (!isRecord(value.resources) || !hasExactKeys(value.resources, [...resourceNames])) invalidManifest()
+  const allowedOrigins = value.allowedOrigins
+
+  if (!isObject(value.resources) || !hasExactKeys(Object.keys(value.resources), [...resourceNames])) invalidManifest()
   const resources = value.resources
+
   if (
     !isText(value.appVersion) ||
     !isText(value.defaultsVersion) ||
     !isText(value.guideVersion) ||
     !isText(value.catalogVersion) ||
-    typeof value.defaultModelID !== "string" ||
+    !isString(value.defaultModelID) ||
     value.defaultModelID.trim() !== value.defaultModelID ||
     !Array.isArray(value.modelIDs) ||
-    value.modelIDs.some((modelID) => !isText(modelID)) ||
+    !value.modelIDs.every(isText) ||
     new Set(value.modelIDs).size !== value.modelIDs.length ||
     !isHash(value.modelCatalogSHA256) ||
-    resourceNames.some((name) => typeof resources[name] !== "string" || !/^[a-f0-9]{64}$/.test(resources[name]))
+    resourceNames.some((name) => !isString(resources[name]) || !/^[a-f0-9]{64}$/.test(resources[name]))
   ) {
     invalidManifest()
   }
+
   const origins = normalizeOrigins(allowedOrigins)
+
   if (origins.length !== allowedOrigins.length || origins.some((origin, index) => origin !== allowedOrigins[index])) {
     invalidManifest()
   }
-  const modelIDs = value.modelIDs as string[]
+
+  const modelIDs = value.modelIDs
+
   if (
     !validEnterpriseModelDefault(modelIDs, value.defaultModelID) ||
     modelIDs.some((modelID, index) => modelID !== [...modelIDs].sort()[index])
   ) {
     invalidManifest()
   }
+
   return {
     schemaVersion: 3,
     appVersion: value.appVersion,
@@ -240,6 +267,7 @@ function decodeManifest(raw: string): EnterpriseManifestV3 {
     modelIDs,
     modelCatalogSHA256: value.modelCatalogSHA256,
     allowedOrigins,
+    // SAFETY: Exact resource keys and all SHA-256 digests were checked above.
     resources: resources as EnterpriseManifestV3["resources"],
   }
 }
@@ -260,6 +288,7 @@ const manifestKeys = [
 function normalizeOrigins(origins: string[]) {
   const normalized = origins.map((value) => {
     const url = new URL(value)
+
     if (
       (url.protocol !== "http:" && url.protocol !== "https:") ||
       url.username ||
@@ -268,23 +297,27 @@ function normalizeOrigins(origins: string[]) {
     ) {
       throw new EnterprisePreflightError("manifest_invalid", "Enterprise package manifest is invalid")
     }
+
     return url.origin
   })
+
   return Array.from(new Set(normalized)).sort()
 }
 
 function requireText(value: string) {
-  if (!isText(value)) throw new EnterprisePreflightError("manifest_invalid", "Enterprise package manifest is invalid")
+  if (!value || value.trim() !== value) throw new EnterprisePreflightError("manifest_invalid", "Enterprise package manifest is invalid")
+
   return value
 }
 
 export function validEnterpriseModelDefault(modelIDs: string[], defaultModelID: string) {
   if (modelIDs.length === 0) return defaultModelID === ""
-  return isText(defaultModelID) && modelIDs.includes(defaultModelID)
+
+  return defaultModelID.length > 0 && defaultModelID.trim() === defaultModelID && modelIDs.includes(defaultModelID)
 }
 
 function isText(value: unknown): value is string {
-  return typeof value === "string" && value.trim() === value && value.length > 0
+  return isString(value) && value.trim() === value && value.length > 0
 }
 
 function hash(value: Uint8Array) {
@@ -299,15 +332,19 @@ export function enterpriseModelCatalogIdentity(models: { id: string; name: strin
       baseURL: requireModelURL(model.baseURL),
     }))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+
   const modelIDs = normalized.map((model) => model.id)
+
   if (new Set(modelIDs).size !== modelIDs.length) {
     throw new EnterprisePreflightError("manifest_invalid", "Enterprise package manifest is invalid")
   }
+
   return { modelIDs, sha256: hash(Buffer.from(JSON.stringify(normalized))) }
 }
 
 function requireModelURL(value: string) {
   const text = requireText(value)
+
   const url = (() => {
     try {
       return new URL(text)
@@ -315,6 +352,7 @@ function requireModelURL(value: string) {
       throw new EnterprisePreflightError("manifest_invalid", "Enterprise package manifest is invalid")
     }
   })()
+
   if (
     (url.protocol !== "http:" && url.protocol !== "https:") ||
     url.username ||
@@ -323,20 +361,19 @@ function requireModelURL(value: string) {
   ) {
     throw new EnterprisePreflightError("manifest_invalid", "Enterprise package manifest is invalid")
   }
+
   return url.toString()
 }
 
 function isHash(value: unknown): value is string {
-  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value)
+  return isString(value) && /^[a-f0-9]{64}$/.test(value)
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
 
-function hasExactKeys(value: Record<string, unknown>, keys: string[]) {
-  const actual = Object.keys(value).sort()
+function hasExactKeys(names: string[], keys: string[]) {
+  const actual = names.sort()
   const expected = keys.sort()
+
   return actual.length === expected.length && actual.every((key, index) => key === expected[index])
 }
 
@@ -344,6 +381,6 @@ function invalidManifest(): never {
   throw new EnterprisePreflightError("manifest_invalid", "Enterprise package manifest is invalid")
 }
 
-function isMissing(error: unknown) {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT"
+function isMissing(cause: unknown) {
+  return isObject(cause) && "code" in cause && cause.code === "ENOENT"
 }

@@ -5,6 +5,7 @@ export function CHAIWordmark(
 ) {
   const mask = createUniqueId()
   const gradient = createUniqueId()
+
   return (
     <svg
       data-component="chai-wordmark-v2"

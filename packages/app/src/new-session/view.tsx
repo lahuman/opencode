@@ -62,6 +62,7 @@ export function NewSessionView(props: {
   location: ReturnType<typeof useNewSessionLocationDialog>
 }) {
   const platform = usePlatform()
+
   const [onboarding, setOnboarding, , onboardingReady] = persisted(
     Persist.global("workspace-onboarding"),
     WorkspaceOnboardingSchema,

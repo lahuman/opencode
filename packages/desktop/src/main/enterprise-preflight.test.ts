@@ -35,6 +35,7 @@ const emptyProfile = {
 
 test("creates and verifies a deterministic non-secret enterprise manifest", async () => {
   await using fixture = await enterpriseFixture()
+
   const manifest = await createEnterpriseManifest({
     appVersion: "1.2.3",
     profile,
@@ -78,11 +79,13 @@ test("creates and verifies a deterministic non-secret enterprise manifest", asyn
 
 test("creates and verifies an empty Enterprise model manifest", async () => {
   await using fixture = await enterpriseFixture()
+
   const manifest = await createEnterpriseManifest({
     appVersion: "1.2.3",
     profile: emptyProfile,
     resources: fixture.resources,
   })
+
   expect(manifest).toMatchObject({ defaultModelID: "", modelIDs: [], allowedOrigins: [] })
   await writeEnterpriseManifest(fixture.manifest, manifest)
   expect(
@@ -138,6 +141,7 @@ test("fails closed when an enterprise resource changes after manifest creation",
     profile,
     resources: fixture.resources,
   })
+
   expect(error.kind).toBe("resource_mismatch")
   expect(error.message).toBe("Enterprise package resource verification failed")
   expect(error.message).not.toContain("secret-marker")
@@ -182,12 +186,14 @@ test("rejects a missing ripgrep license and an empty executable", async () => {
 test("rejects invalid manifests and packaged profile mismatches with fixed errors", async () => {
   await using fixture = await enterpriseFixture()
   await Bun.write(fixture.manifest, "{ invalid secret-marker")
+
   const invalid = await verifyFailure({
     manifest: fixture.manifest,
     appVersion: "1.2.3",
     profile,
     resources: fixture.resources,
   })
+
   expect(invalid.kind).toBe("manifest_invalid")
   expect(invalid.message).not.toContain("secret-marker")
 
@@ -195,12 +201,14 @@ test("rejects invalid manifests and packaged profile mismatches with fixed error
     fixture.manifest,
     await createEnterpriseManifest({ appVersion: "1.2.3", profile, resources: fixture.resources }),
   )
+
   const mismatch = await verifyFailure({
     manifest: fixture.manifest,
     appVersion: "1.2.4",
     profile,
     resources: fixture.resources,
   })
+
   expect(mismatch.kind).toBe("profile_mismatch")
   expect(mismatch.message).toBe("Enterprise package profile verification failed")
 })
@@ -208,12 +216,14 @@ test("rejects invalid manifests and packaged profile mismatches with fixed error
 test("reports a missing manifest without exposing its filesystem path", async () => {
   await using fixture = await enterpriseFixture()
   const missing = join(fixture.root, "private-secret-marker", "enterprise-manifest.json")
+
   const error = await verifyFailure({
     manifest: missing,
     appVersion: "1.2.3",
     profile,
     resources: fixture.resources,
   })
+
   expect(error.kind).toBe("manifest_missing")
   expect(error.message).toBe("Enterprise package manifest is missing")
   expect(error.message).not.toContain("private-secret-marker")
@@ -296,6 +306,7 @@ async function enterpriseFixture() {
     ),
     Bun.write(join(pack, "LICENSE"), "MIT License\n"),
   ])
+
   const resources = {
     "opencode.jsonc": join(root, "opencode.jsonc"),
     "company-guide.md": join(root, "company-guide.md"),
@@ -305,6 +316,7 @@ async function enterpriseFixture() {
     "ripgrep/LICENSE-MIT": join(root, "ripgrep/LICENSE-MIT"),
     "ripgrep/UNLICENSE": join(root, "ripgrep/UNLICENSE"),
   }
+
   await mkdir(join(root, "ripgrep"), { recursive: true })
   await Promise.all([
     Bun.write(resources["opencode.jsonc"], '{"provider":"company-llm","marker":"secret-marker"}'),
@@ -334,6 +346,7 @@ async function enterpriseFixture() {
       }),
     ),
   ])
+
   return {
     root,
     resources,
@@ -349,5 +362,6 @@ async function verifyFailure(input: Parameters<typeof verifyEnterpriseManifest>[
     if (error instanceof EnterprisePreflightError) return error
     throw error
   }
+
   throw new Error("Expected enterprise preflight to fail")
 }

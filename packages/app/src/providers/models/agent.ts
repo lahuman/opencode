@@ -11,7 +11,9 @@ export function agentLabel(
   translate: (key: "enterprise.agent.build" | "enterprise.agent.plan") => string,
 ) {
   if (name === "build") return translate("enterprise.agent.build")
+
   if (name === "plan") return translate("enterprise.agent.plan")
+
   return name
 }
 

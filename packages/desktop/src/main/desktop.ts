@@ -20,10 +20,12 @@ const runIpc = Effect.fn("Desktop.runIpc")(function* () {
   const plugins = yield* Plugins.Service
   marks.layers = Date.now()
   yield* Effect.logInfo("layers ready", { marks })
+
   if (ENTERPRISE_ENABLED) {
     const { registerEnterpriseHandlers } = yield* Effect.promise(() => import("./ipc-handlers/enterprise"))
     yield* Effect.promise(registerEnterpriseHandlers)
   }
+
   const ipc = yield* Ipc.registerIpcHandlers
   // Main GUI plugins start with the window: servers they restore feed the first paint's server
   // list, and menu items they contribute are present at startup. Their heavy modules load lazily on

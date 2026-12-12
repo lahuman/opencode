@@ -5,7 +5,9 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const scriptPath = new URL("./windows-portable-smoke.ps1", import.meta.url)
+
 const generatorPath = new URL("./enterprise-release.ts", import.meta.url)
+
 const runbookPath = new URL("../../../docs/enterprise/windows-portable-chai-release.md", import.meta.url)
 
 function powerShellParserInvocation(scriptPath: string) {
@@ -127,6 +129,7 @@ test("portable smoke continues cleanup after final observation failures", async 
 
 test("portable smoke fails closed when CIM process discovery cannot verify an identity", async () => {
   const script = await Bun.file(scriptPath).text()
+
   const stop = script.slice(
     script.indexOf("function Stop-ProcessTree"),
     script.indexOf("function Test-AllowedRemoteAddress"),
@@ -141,10 +144,12 @@ test("portable smoke fails closed when CIM process discovery cannot verify an id
 
 test("portable smoke preserves cleanup failures after identity-safe teardown", async () => {
   const script = await Bun.file(scriptPath).text()
+
   const stop = script.slice(
     script.indexOf("function Stop-ProcessTree"),
     script.indexOf("function Test-AllowedRemoteAddress"),
   )
+
   const launch = script.slice(script.indexOf("function Test-PortableLaunch"), script.indexOf("$expectedHash"))
 
   expect(stop).toContain("$cleanupFailure = $null")
@@ -164,6 +169,7 @@ test("portable smoke preserves cleanup failures after identity-safe teardown", a
 
 test("portable smoke stops only CIM-verified identities before surfacing cleanup failures", async () => {
   const script = await Bun.file(scriptPath).text()
+
   const stop = script.slice(
     script.indexOf("function Stop-ProcessTree"),
     script.indexOf("function Test-AllowedRemoteAddress"),
@@ -181,10 +187,12 @@ test("portable smoke stops only CIM-verified identities before surfacing cleanup
 
 test("portable smoke rejects scalar and incompatible release metadata before mutation", async () => {
   const script = await Bun.file(scriptPath).text()
+
   const validation = script.slice(
     script.indexOf("function Assert-EnterpriseReleaseMetadata"),
     script.indexOf("function Get-ProcessTreeIds"),
   )
+
   const metadataLoad = script.slice(
     script.indexOf("$metadata = Read-EnterpriseReleaseMetadata"),
     script.indexOf("$allowedAddresses"),
@@ -225,13 +233,16 @@ test.if(process.platform === "win32")(
   "PowerShell enforces the exact release model/default pair",
   async () => {
     const script = await Bun.file(scriptPath).text()
+
     const validation = script.slice(
       script.indexOf("function Assert-WindowsAcceptanceRecords"),
       script.indexOf("function Assert-EnterpriseCatalogIdentity"),
     )
+
     const temp = await mkdtemp(join(tmpdir(), "opencode-portable-smoke-release-pair-"))
     const harness = join(temp, "validate-release.ps1")
     const metadataPath = join(temp, "release.json")
+
     const metadata = {
       schemaVersion: 3,
       appVersion: "1.0.0",
@@ -259,12 +270,15 @@ test.if(process.platform === "win32")(
         harness,
         `${validation}\n$metadata = Get-Content -Raw -LiteralPath $args[0] | ConvertFrom-Json\nAssert-EnterpriseReleaseMetadata -Metadata $metadata`,
       )
+
       const verify = async (value: typeof metadata) => {
         await Bun.write(metadataPath, JSON.stringify(value))
+
         const process = Bun.spawn(
           ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", harness, metadataPath],
           { stdout: "pipe", stderr: "pipe" },
         )
+
         return { code: await process.exited, stderr: await new Response(process.stderr).text() }
       }
 
@@ -282,6 +296,7 @@ test.if(process.platform === "win32")(
 
 test("portable smoke compares release catalog identity with the extracted manifest", async () => {
   const script = await Bun.file(scriptPath).text()
+
   const validation = script.slice(
     script.indexOf("function Assert-EnterpriseCatalogIdentity"),
     script.indexOf("function Read-EnterpriseReleaseMetadata"),
@@ -296,6 +311,7 @@ test("portable smoke compares release catalog identity with the extracted manife
   ]) {
     expect(validation).toContain(token)
   }
+
   expect(script).toContain("[System.StringComparer]::Ordinal")
   expect(script).toContain(
     "Assert-EnterpriseCatalogIdentity -Metadata $metadata -ApplicationDirectory $application.Directory",
@@ -309,23 +325,28 @@ test.if(process.platform === "win32")(
   "PowerShell rejects release catalog identities that differ from the extracted manifest",
   async () => {
     const script = await Bun.file(scriptPath).text()
+
     const validation = script.slice(
       script.indexOf("function Assert-EnterpriseCatalogIdentity"),
       script.indexOf("function Read-EnterpriseReleaseMetadata"),
     )
+
     const temp = await mkdtemp(join(tmpdir(), "opencode-portable-smoke-catalog-"))
     const application = join(temp, "application")
+
     const manifest = {
       schemaVersion: 3,
       defaultModelID: "code",
       modelIDs: ["code", "reasoning"],
       modelCatalogSHA256: "a".repeat(64),
     }
+
     const metadata = {
       defaultModelID: manifest.defaultModelID,
       modelIDs: manifest.modelIDs,
       modelCatalogSHA256: manifest.modelCatalogSHA256,
     }
+
     const harness = join(temp, "catalog.ps1")
     const metadataPath = join(temp, "release.json")
 
@@ -339,12 +360,15 @@ test.if(process.platform === "win32")(
         harness,
         `${validation}\n$metadata = Get-Content -Raw -LiteralPath $args[0] | ConvertFrom-Json\nAssert-EnterpriseCatalogIdentity -Metadata $metadata -ApplicationDirectory $args[1]`,
       )
+
       const verify = async (value: typeof metadata) => {
         await Bun.write(metadataPath, JSON.stringify(value))
+
         const process = Bun.spawn(
           ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", harness, metadataPath, application],
           { stdout: "pipe", stderr: "pipe" },
         )
+
         return { code: await process.exited, stderr: await new Response(process.stderr).text() }
       }
 
@@ -361,6 +385,7 @@ test.if(process.platform === "win32")(
 
 test("portable smoke gates raw release JSON to a single top-level object", async () => {
   const script = await Bun.file(scriptPath).text()
+
   const reader = script.slice(
     script.indexOf("function Read-EnterpriseReleaseMetadata"),
     script.indexOf("function Get-ProcessTreeIds"),
@@ -382,6 +407,7 @@ test("portable smoke gates raw release JSON to a single top-level object", async
 
 test("portable smoke accepts only the deterministic standalone checksum record", async () => {
   const script = await Bun.file(scriptPath).text()
+
   const checksum = script.slice(
     script.indexOf("function Read-PortableChecksum"),
     script.indexOf("function Get-ProcessCreationTime"),
@@ -398,6 +424,7 @@ test("portable smoke accepts only the deterministic standalone checksum record",
 
 test("portable smoke accepts child edges only when the child was created after the matched parent", async () => {
   const script = await Bun.file(scriptPath).text()
+
   const discovery = script.slice(
     script.indexOf("function Get-ProcessCreationTime"),
     script.indexOf("function Add-KnownProcessIdentities"),
@@ -435,6 +462,7 @@ test("runbook checksum consumers match the generator's exact LF-terminated bytes
 
 test("portable smoke validates every required extracted payload and a nonempty executable", async () => {
   const script = await Bun.file(scriptPath).text()
+
   const archive = script.slice(
     script.indexOf("function Assert-PortablePayload"),
     script.indexOf("function Test-PortableLaunch"),
@@ -471,10 +499,12 @@ test("portable smoke executes bundled ripgrep", async () => {
 test("portable smoke retains process identities with PID and creation time for observation and cleanup", async () => {
   const script = await Bun.file(scriptPath).text()
   const launch = script.slice(script.indexOf("function Test-PortableLaunch"), script.indexOf("$expectedHash"))
+
   const observe = script.slice(
     script.indexOf("function Observe-ProcessTreeConnections"),
     script.indexOf("function Expand-PortableArchive"),
   )
+
   const stop = script.slice(
     script.indexOf("function Stop-ProcessTree"),
     script.indexOf("function Test-AllowedRemoteAddress"),
@@ -498,6 +528,7 @@ test("portable smoke retains process identities with PID and creation time for o
 
 test("portable smoke repeatedly rediscovers owned descendants with a bounded cleanup timeout", async () => {
   const script = await Bun.file(scriptPath).text()
+
   const stop = script.slice(
     script.indexOf("function Stop-ProcessTree"),
     script.indexOf("function Test-AllowedRemoteAddress"),
@@ -540,12 +571,15 @@ test.if(process.platform === "win32")(
   "PowerShell rejects array and scalar release JSON before PS5 enumeration",
   async () => {
     const script = await Bun.file(scriptPath).text()
+
     const reader = script.slice(
       script.indexOf("function Read-EnterpriseReleaseMetadata"),
       script.indexOf("function Read-PortableChecksum"),
     )
+
     const temp = await mkdtemp(join(tmpdir(), "opencode-portable-smoke-"))
     const harness = join(temp, "read-release.ps1")
+
     const metadata = {
       schemaVersion: 3,
       appVersion: "1.0.0",
@@ -572,6 +606,7 @@ test.if(process.platform === "win32")(
       await Bun.write(harness, `${reader}\n$null = Read-EnterpriseReleaseMetadata -Path $args[0]`)
       const valid = join(temp, "valid.json")
       await Bun.write(valid, `\ufeff\n${JSON.stringify(metadata)}\n`)
+
       const validProcess = Bun.spawn(
         ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", harness, valid],
         {
@@ -579,6 +614,7 @@ test.if(process.platform === "win32")(
           stderr: "pipe",
         },
       )
+
       expect(await validProcess.exited).toBe(0)
 
       for (const [name, fixture] of Object.entries({
@@ -589,10 +625,12 @@ test.if(process.platform === "win32")(
       })) {
         const file = join(temp, `${name}.json`)
         await Bun.write(file, `\ufeff \n${fixture}\n`)
+
         const process = Bun.spawn(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", harness, file], {
           stdout: "pipe",
           stderr: "pipe",
         })
+
         expect(await process.exited).not.toBe(0)
       }
     } finally {
@@ -608,15 +646,18 @@ test.if(process.platform === "win32")(
     const script = await Bun.file(scriptPath).text()
     const temp = await mkdtemp(join(tmpdir(), "opencode-portable-smoke-"))
     const harness = join(temp, "read-checksum.ps1")
+
     const checksum = script.slice(
       script.indexOf("function Read-PortableChecksum"),
       script.indexOf("function Get-ProcessCreationTime"),
     )
+
     const hash = "a".repeat(64)
 
     try {
       await Bun.write(harness, `${checksum}\n$null = Read-PortableChecksum -Path $args[0] -Archive $args[1]`)
       const archive = join(temp, "CHAI.zip")
+
       for (const [name, fixture, expected] of [
         ["valid", `${hash}  CHAI.zip\n`, 0],
         ["missing-line-end", `${hash}  CHAI.zip`, 1],
@@ -628,10 +669,12 @@ test.if(process.platform === "win32")(
       ] as const) {
         const checksumPath = join(temp, `${name}.sha256`)
         await Bun.write(checksumPath, fixture)
+
         const process = Bun.spawn(
           ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", harness, checksumPath, archive],
           { stdout: "pipe", stderr: "pipe" },
         )
+
         expect(await process.exited).toBe(expected)
       }
     } finally {
@@ -645,10 +688,12 @@ test.if(process.platform === "win32")(
   "PowerShell cleanup stops only children created after their matched parent",
   async () => {
     const script = await Bun.file(scriptPath).text()
+
     const processFunctions = script.slice(
       script.indexOf("function Get-ProcessCreationTime"),
       script.indexOf("function Test-AllowedRemoteAddress"),
     )
+
     const temp = await mkdtemp(join(tmpdir(), "opencode-portable-smoke-"))
     const harness = join(temp, "stop-ordered-process-tree.ps1")
 
@@ -677,6 +722,7 @@ $root = New-ProcessIdentity -Process $script:processes[0]
 if ($script:stopped -contains 20) { exit 2 }
 if ((@($script:stopped | Sort-Object) -join ",") -ne "10,30") { exit 3 }`,
       )
+
       const process = Bun.spawn(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", harness], {
         stdout: "pipe",
         stderr: "pipe",
@@ -692,10 +738,12 @@ if ((@($script:stopped | Sort-Object) -join ",") -ne "10,30") { exit 3 }`,
 
 test.if(process.platform === "win32")("PowerShell cleanup fixture does not stop a reused retained PID", async () => {
   const script = await Bun.file(scriptPath).text()
+
   const processFunctions = script.slice(
     script.indexOf("function Get-ProcessCreationTime"),
     script.indexOf("function Test-AllowedRemoteAddress"),
   )
+
   const temp = await mkdtemp(join(tmpdir(), "opencode-portable-smoke-"))
   const harness = join(temp, "stop-process-tree.ps1")
 
@@ -716,6 +764,7 @@ $retained = [PSCustomObject]@{ ProcessId = 20; CreationTime = "2026-07-15T00:00:
 Add-KnownProcessIdentities -KnownProcessIdentities $knownProcessIdentities -ProcessIdentities @($root, $retained)
 Stop-ProcessTree -RootProcessIdentity $root -KnownProcessIdentities $knownProcessIdentities`,
     )
+
     const process = Bun.spawn(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", harness], {
       stdout: "pipe",
       stderr: "pipe",
@@ -749,10 +798,12 @@ test.if(process.platform === "win32")(
   "PowerShell cleanup tolerates a process exiting during Stop-Process",
   async () => {
     const script = await Bun.file(scriptPath).text()
+
     const processFunctions = script.slice(
       script.indexOf("function Get-ProcessCreationTime"),
       script.indexOf("function Test-AllowedRemoteAddress"),
     )
+
     const temp = await mkdtemp(join(tmpdir(), "opencode-portable-smoke-"))
     const harness = join(temp, "stop-exited-process.ps1")
 
@@ -776,6 +827,7 @@ $knownProcessIdentities = [System.Collections.Generic.Dictionary[string, object]
 $root = New-ProcessIdentity -Process $script:processes[0]
 [void](Stop-ProcessTree -RootProcessIdentity $root -KnownProcessIdentities $knownProcessIdentities)`,
       )
+
       const process = Bun.spawn(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", harness], {
         stdout: "pipe",
         stderr: "pipe",
@@ -792,10 +844,12 @@ test.if(process.platform === "win32")(
   "PowerShell extracted-resource fixtures require each named payload to be a file",
   async () => {
     const script = await Bun.file(scriptPath).text()
+
     const payload = script.slice(
       script.indexOf("function Assert-PortablePayload"),
       script.indexOf("function Expand-PortableArchive"),
     )
+
     const temp = await mkdtemp(join(tmpdir(), "opencode-portable-smoke-"))
     const harness = join(temp, "assert-payload.ps1")
 
@@ -804,6 +858,7 @@ test.if(process.platform === "win32")(
         harness,
         `${payload}\n$null = Assert-PortablePayload -ApplicationDirectory $args[0] -RelativePath $args[1]`,
       )
+
       for (const resource of [
         "resources/app.asar",
         "resources/enterprise/opencode.jsonc",
@@ -815,6 +870,7 @@ test.if(process.platform === "win32")(
         const file = join(temp, resource)
         await mkdir(dirname(file), { recursive: true })
         await Bun.write(file, "payload")
+
         const valid = Bun.spawn(
           ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", harness, temp, resource],
           {
@@ -822,8 +878,10 @@ test.if(process.platform === "win32")(
             stderr: "pipe",
           },
         )
+
         expect(await valid.exited).toBe(0)
         await rm(file)
+
         const missing = Bun.spawn(
           ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", harness, temp, resource],
           {
@@ -831,6 +889,7 @@ test.if(process.platform === "win32")(
             stderr: "pipe",
           },
         )
+
         expect(await missing.exited).not.toBe(0)
       }
     } finally {
