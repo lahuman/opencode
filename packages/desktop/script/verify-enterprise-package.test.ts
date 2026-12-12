@@ -95,6 +95,7 @@ async function linkPayload(target: string, destination: string) {
   // Windows without symlink privileges can still exercise the reparse-point guard using a junction.
   await symlink(target, destination, "file").catch((error: NodeJS.ErrnoException) => {
     if (process.platform !== "win32" || error.code !== "EPERM") throw error
+
     return symlink(path.dirname(target), destination, "junction")
   })
 }

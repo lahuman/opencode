@@ -23,15 +23,19 @@ test.each([200, 403])("runs private desktop diagnostics with LiteLLM metadata HT
   })
 
   const discovery: string[] = []
+
   const endpoint = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
       if (request.method === "GET") {
         discovery.push(new URL(request.url).pathname)
+
         if (request.headers.get("authorization") !== "Bearer private-probe-key")
           return new Response(null, { status: 401 })
+
         if (denied) return new Response(null, { status })
+
         return Response.json({
           data: [
             {
@@ -47,6 +51,7 @@ test.each([200, 403])("runs private desktop diagnostics with LiteLLM metadata HT
         })
       }
       // SAFETY: The local server receives the JSON request sent by the enterprise client in this test.
+
       const body = (await request.json()) as { stream?: boolean; tools?: unknown[]; max_tokens?: number }
       observed.push({
         authorization: request.headers.get("Authorization"),
@@ -231,6 +236,7 @@ test.each([200, 403])("runs private desktop diagnostics with LiteLLM metadata HT
       while (true) {
         const response = await fetch(new URL("/api/model", server.url), { headers })
         expect(response.status).toBe(200)
+
         const catalog = await response.json<{
           data: { providerID: string; id: string; limit: { context: number } }[]
         }>()
@@ -286,6 +292,7 @@ test.each([200, 403])("runs private desktop diagnostics with LiteLLM metadata HT
         ok: true,
         checks: { basic: "pass", streaming: "pass", toolCall: denied ? "pass" : "skipped" },
       })
+
       const persisted = await fetch(new URL("/api/credential", server.url), {
         method: "POST",
         headers,
