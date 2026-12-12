@@ -53,7 +53,7 @@ export function PluginRoot(props: ParentProps) {
   const localBuiltins = builtins.filter(
     (definition) =>
       runsOn(definition, os) &&
-      (!platform.enterprise || !["updater", "wsl", "pairing", "browser"].includes(definition.id)),
+      (!platform.enterprise || !["updater", "wsl", "pairing", "browser", "ssh"].includes(definition.id)),
   )
 
   // The GUIs of the plugins on the app's own server, as main sends them, and the plugins whose GUI cannot load because a

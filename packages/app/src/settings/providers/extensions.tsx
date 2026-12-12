@@ -233,7 +233,7 @@ export const SettingsExtensions: Component<{
 
                     const managed = () => sources.managed(item.name)
 
-                    const links = () => sources.links(item.name)
+                    const links = () => (!platform.enterprise ? sources.links(item.name) : undefined)
 
                     const status = () =>
                       managed()?.needsConnection && item.status.status === "connected"
@@ -247,7 +247,7 @@ export const SettingsExtensions: Component<{
                       return item.status.status === "pending" ? undefined : language.t(statusLabels[item.status.status])
                     }
 
-                    const connect = () => sources.connect(item.name)
+                    const connect = () => !platform.enterprise && sources.connect(item.name)
 
                     return (
                       <div class="settings-extension-row settings-mcp-row" data-status={status()}>
@@ -345,7 +345,7 @@ export const SettingsExtensions: Component<{
                   <span class="text-13-regular text-v2-text-text-muted">
                     {language.t("settings.extensions.manageConfig")}
                   </span>
-                  <Show when={hasPackages()}>
+                  <Show when={!platform.enterprise && hasPackages()}>
                     <Button
                       size="small"
                       variant="ghost-muted"
@@ -363,7 +363,11 @@ export const SettingsExtensions: Component<{
               </div>
               {/* The desktop's own server also lists the plugins main runs, so its rows stay while the list loads. */}
               <Show when={own() || pluginList()}>
-                <ExtensionPlugins plugins={pluginList() ?? []} own={own()} updates={pluginUpdates} />
+                <ExtensionPlugins
+                  plugins={pluginList() ?? []}
+                  own={own()}
+                  updates={platform.enterprise ? undefined : pluginUpdates}
+                />
               </Show>
               <Show when={plugins.view().status === "loading" && !own()}>
                 <p class="project-settings-extension-empty-description">{language.t("common.loading")}</p>
@@ -384,14 +388,16 @@ export const SettingsExtensions: Component<{
                 <span class="settings-extension-heading text-13-medium">
                   {language.t("settings.extensions.availableAll")}
                 </span>
-                <ExternalLink class="settings-extension-link text-13-regular" href="https://opencode.ai/docs/skills">
-                  {language.t("settings.extensions.addSkills")}
-                </ExternalLink>
+                <Show when={!platform.enterprise}>
+                  <ExternalLink class="settings-extension-link text-13-regular" href="https://opencode.ai/docs/skills">
+                    {language.t("settings.extensions.addSkills")}
+                  </ExternalLink>
+                </Show>
               </div>
               <SettingsList variant="catalog">
                 <For each={skills()}>
                   {(skill) => {
-                    const link = () => sources.skill(skill)
+                    const link = () => (!platform.enterprise ? sources.skill(skill) : undefined)
 
                     return (
                       <div class="settings-extension-row">

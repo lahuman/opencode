@@ -31,6 +31,16 @@ const requiredEntries = [
   "resources/enterprise/ripgrep/rg.exe",
   "resources/enterprise/ripgrep/LICENSE-MIT",
   "resources/enterprise/ripgrep/UNLICENSE",
+  "resources/browse/browse.exe",
+  "resources/browse/LICENSE",
+  "resources/browse/CLI-LICENSE",
+  "resources/browse/guide.html",
+  "resources/browse/pair.cmd",
+  "resources/browse/extension/manifest.json",
+  "resources/browse/extension/background.js",
+  "resources/browse/extension/content.js",
+  "resources/browse/extension/settings.html",
+  "resources/browse/extension/onboarding.html",
   "resources/licenses/OpenCode-LICENSE",
 ] as const
 
@@ -327,6 +337,16 @@ function requiredFiles<T>(read: (entry: RequiredEntry) => T): Record<RequiredEnt
     "resources/enterprise/ripgrep/rg.exe": read("resources/enterprise/ripgrep/rg.exe"),
     "resources/enterprise/ripgrep/LICENSE-MIT": read("resources/enterprise/ripgrep/LICENSE-MIT"),
     "resources/enterprise/ripgrep/UNLICENSE": read("resources/enterprise/ripgrep/UNLICENSE"),
+    "resources/browse/browse.exe": read("resources/browse/browse.exe"),
+    "resources/browse/LICENSE": read("resources/browse/LICENSE"),
+    "resources/browse/CLI-LICENSE": read("resources/browse/CLI-LICENSE"),
+    "resources/browse/guide.html": read("resources/browse/guide.html"),
+    "resources/browse/pair.cmd": read("resources/browse/pair.cmd"),
+    "resources/browse/extension/manifest.json": read("resources/browse/extension/manifest.json"),
+    "resources/browse/extension/background.js": read("resources/browse/extension/background.js"),
+    "resources/browse/extension/content.js": read("resources/browse/extension/content.js"),
+    "resources/browse/extension/settings.html": read("resources/browse/extension/settings.html"),
+    "resources/browse/extension/onboarding.html": read("resources/browse/extension/onboarding.html"),
     "resources/licenses/OpenCode-LICENSE": read("resources/licenses/OpenCode-LICENSE"),
   }
 }

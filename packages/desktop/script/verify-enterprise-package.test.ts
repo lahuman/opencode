@@ -24,6 +24,16 @@ const required = [
   "resources/enterprise/ripgrep/rg.exe",
   "resources/enterprise/ripgrep/LICENSE-MIT",
   "resources/enterprise/ripgrep/UNLICENSE",
+  "resources/browse/browse.exe",
+  "resources/browse/LICENSE",
+  "resources/browse/CLI-LICENSE",
+  "resources/browse/guide.html",
+  "resources/browse/pair.cmd",
+  "resources/browse/extension/manifest.json",
+  "resources/browse/extension/background.js",
+  "resources/browse/extension/content.js",
+  "resources/browse/extension/settings.html",
+  "resources/browse/extension/onboarding.html",
   "resources/licenses/OpenCode-LICENSE",
 ]
 
@@ -669,6 +679,7 @@ async function writePortableFixture(root: string) {
     Bun.write(path.join(root, "resources/enterprise/ripgrep/rg.exe"), ripgrepExecutable),
     Bun.write(path.join(root, "resources/enterprise/ripgrep/LICENSE-MIT"), ripgrepMIT),
     Bun.write(path.join(root, "resources/enterprise/ripgrep/UNLICENSE"), ripgrepUnlicense),
+    ...required.flatMap((name) => name.startsWith("resources/browse/") ? [Bun.write(path.join(root, name), "browse")] : []),
     Bun.write(path.join(root, "resources/licenses/OpenCode-LICENSE"), "MIT License\n"),
   ])
 }
@@ -967,6 +978,16 @@ const portableContents = new Map(Object.entries({
   "resources/enterprise/ripgrep/rg.exe": ripgrepExecutable,
   "resources/enterprise/ripgrep/LICENSE-MIT": ripgrepMIT,
   "resources/enterprise/ripgrep/UNLICENSE": ripgrepUnlicense,
+  "resources/browse/browse.exe": "browse",
+  "resources/browse/LICENSE": "browse",
+  "resources/browse/CLI-LICENSE": "browse",
+  "resources/browse/guide.html": "browse",
+  "resources/browse/pair.cmd": "browse",
+  "resources/browse/extension/manifest.json": "browse",
+  "resources/browse/extension/background.js": "browse",
+  "resources/browse/extension/content.js": "browse",
+  "resources/browse/extension/settings.html": "browse",
+  "resources/browse/extension/onboarding.html": "browse",
   "resources/licenses/OpenCode-LICENSE": "MIT License\n",
 }))
 

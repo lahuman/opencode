@@ -7,6 +7,7 @@ import { verifyBundles } from "./verify-bundles"
 import { enterpriseModelEnvironment } from "./enterprise-model-catalog"
 import { prepareEnterpriseManifest } from "./enterprise-manifest"
 import { prepareEnterpriseRipgrep } from "./prepare-enterprise-ripgrep"
+import { prepareBrowse } from "./prepare-browse"
 
 // Prepares resources/ (icons, metainfo, the bundled CLI) for OPENCODE_CHANNEL and builds the app into out/.
 // The CLI comes from ../cli/dist when it holds the target; otherwise dev downloads the published dev CLI,
@@ -25,6 +26,7 @@ await $`bun ./script/copy-metainfo.ts ${channel}`
 
 if (process.env.OPENCODE_ENTERPRISE === "1") {
   const resources = path.join(dir, "resources", "enterprise")
+  await prepareBrowse()
   await prepareEnterpriseRipgrep({ env: process.env, output: path.join(resources, "ripgrep") })
   await prepareEnterpriseManifest({
     appVersion: (await Bun.file(path.join(dir, "package.json")).json<{ version: string }>()).version,

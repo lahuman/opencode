@@ -83,7 +83,7 @@ export async function writeEnterpriseSupplyChain(input: {
         version: 1,
         metadata: {
           timestamp: input.builtAt.toISOString(),
-          component: { type: "application", name: "sfmi", version: input.appVersion },
+          component: { type: "application", name: "CHAI", version: input.appVersion },
         },
         components: [
           ...notices.map((dependency) => {
@@ -110,6 +110,14 @@ export async function writeEnterpriseSupplyChain(input: {
             licenses: [{ expression: "MIT OR Unlicense" }],
             externalReferences: [{ type: "distribution", url: ENTERPRISE_RIPGREP_URL }],
           },
+          {
+            type: "application",
+            "bom-ref": "pkg:github/anomalyco/browse@0.4.0",
+            name: "OpenCode Browse",
+            version: "0.4.0",
+            licenses: [{ expression: "MIT" }],
+            externalReferences: [{ type: "vcs", url: "https://github.com/anomalyco/browse" }],
+          },
         ],
       },
       null,
@@ -125,7 +133,7 @@ export async function writeEnterpriseSupplyChain(input: {
       )
       .join(
         "\n\n---\n\n",
-      )}\n\n---\n\nripgrep@${ENTERPRISE_RIPGREP_VERSION}\nOfficial source: ${ENTERPRISE_RIPGREP_URL}\nDeclared license: MIT OR Unlicense\n${ripgrepLicenses.join("\n\n")}\n`,
+      )}\n\n---\n\nOpenCode Browse 0.4.0 (extension and Windows x64 CLI)\nMIT License, Copyright (c) 2025 opencode\nSee resources/browse/LICENSE and CLI-LICENSE.\n\n---\n\nripgrep@${ENTERPRISE_RIPGREP_VERSION}\nOfficial source: ${ENTERPRISE_RIPGREP_URL}\nDeclared license: MIT OR Unlicense\n${ripgrepLicenses.join("\n\n")}\n`,
   )
 
   return { sbom, licenses }

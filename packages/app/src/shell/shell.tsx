@@ -140,7 +140,7 @@ function MainShell(props: ParentProps) {
   const layout = useLayout()
   const mobile = createMediaQuery("(max-width: 767px)")
 
-  createTipToasts()
+  createTipToasts(() => command.trigger("company.guide.open"))
 
   useDeepLinks()
 

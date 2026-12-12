@@ -49,7 +49,7 @@ test("writes deterministic CycloneDX and third-party license artifacts from the 
     bomFormat: "CycloneDX",
     specVersion: "1.6",
     version: 1,
-    metadata: { timestamp: "2026-07-16T00:00:00.000Z", component: { name: "sfmi", version: "1.0.0" } },
+    metadata: { timestamp: "2026-07-16T00:00:00.000Z", component: { name: "CHAI", version: "1.0.0" } },
   })
   expect(
     sbom.components.map((component: { name: string; version: string }) => [component.name, component.version]),
@@ -57,6 +57,7 @@ test("writes deterministic CycloneDX and third-party license artifacts from the 
     ["alpha", "1.2.3"],
     ["beta", "2.0.0"],
     ["ripgrep", "15.1.0"],
+    ["OpenCode Browse", "0.4.0"],
   ])
   expect(sbom.components[2]).toMatchObject({
     licenses: [{ expression: "MIT OR Unlicense" }],

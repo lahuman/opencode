@@ -324,6 +324,7 @@ function getEnterpriseConfig() {
     extraResources: [
       ...(Array.isArray(base.extraResources) ? base.extraResources : base.extraResources ? [base.extraResources] : []),
       { from: "resources/enterprise", to: "enterprise" },
+      { from: "resources/browse", to: "browse" },
       { from: "../../LICENSE", to: "licenses/OpenCode-LICENSE" },
     ],
   } satisfies Configuration

@@ -1,3 +1,4 @@
+import { usePlatform } from "@/runtime/platform/platform"
 import { Component, Show } from "solid-js"
 import { Select } from "@opencode/ui/select"
 import { TextInput } from "@opencode/ui/text-input"
@@ -71,6 +72,7 @@ const FontSetting: Component<{
 }
 
 export const SettingsAppearance: Component = () => {
+  const platform = usePlatform()
   const language = useLanguage()
   const appearance = createAppearanceSettingsController()
 
@@ -114,9 +116,11 @@ export const SettingsAppearance: Component = () => {
               description={
                 <>
                   {language.t("settings.general.row.theme.description")}{" "}
-                  <ExternalLink class="settings-link" href="https://opencode.ai/docs/themes">
-                    {language.t("common.learnMore")}
-                  </ExternalLink>
+                  <Show when={!platform.enterprise}>
+                    <ExternalLink class="settings-link" href="https://opencode.ai/docs/themes">
+                      {language.t("common.learnMore")}
+                    </ExternalLink>
+                  </Show>
                 </>
               }
             >

@@ -20,7 +20,7 @@ const History = Persistence.struct({
   firstSeen: Persistence.fallback(Schema.Finite, () => 0),
 })
 
-export function createTipToasts() {
+export function createTipToasts(openGuide: () => void) {
   const global = useGlobal()
   const servers = useServers()
   const language = useLanguage()
@@ -39,6 +39,8 @@ export function createTipToasts() {
 
   const startup = setTimeout(() => {
     setAwake(true)
+
+    if (platform.enterprise) return
 
     if (!platform.checkAppExists) return setHexInstalled(false)
     void platform.checkAppExists("hex").then(setHexInstalled, () => setHexInstalled(false))
@@ -67,21 +69,23 @@ export function createTipToasts() {
           ?.some((item) => item.name === "browse"),
       action: {
         label: "tips.browse.install",
-        run: () => platform.openExternal(
-            "https://chromewebstore.google.com/detail/mfnicocicmmlkpjnaffgihfjhdgjkdjg?utm_source=opencode-desktop&utm_campaign=tip-browse",
-          ),
+        run: () =>
+          platform.enterprise
+            ? openGuide()
+            : platform.openExternal(
+                "https://chromewebstore.google.com/detail/mfnicocicmmlkpjnaffgihfjhdgjkdjg?utm_source=opencode-desktop&utm_campaign=tip-browse",
+              ),
       },
     },
     {
       id: "hex",
       title: "tips.hex.title",
       description: "tips.hex.description",
-      when: () => !touch() && hexInstalled() === false,
+      when: () => !platform.enterprise && !touch() && hexInstalled() === false,
       action: {
         label: "tips.hex.install",
         // anoma.ly/hex 404s with a query string; the trailing slash is required.
-        run: () =>
-          platform.openExternal("https://anoma.ly/hex/?utm_source=opencode-desktop&utm_campaign=tip-hex"),
+        run: () => platform.openExternal("https://anoma.ly/hex/?utm_source=opencode-desktop&utm_campaign=tip-hex"),
       },
     },
   ]
@@ -135,12 +139,14 @@ export function createTipToasts() {
 
       const id = showToast({
         persistent: true,
-        title: language.t(tip.title),
-        description: language.t(tip.description),
+        title: platform.enterprise ? "CHAI 브라우저 제어" : language.t(tip.title),
+        description: platform.enterprise
+          ? "포터블 폴더의 resources\\browse에 확장 프로그램과 연결 도구가 있습니다."
+          : language.t(tip.description),
         onDismiss: handled,
         actions: action && [
           {
-            label: language.t(action.label),
+            label: platform.enterprise ? "오프라인 설치 안내" : language.t(action.label),
             onClick: () => {
               handled()
               action.run()

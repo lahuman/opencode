@@ -209,7 +209,7 @@ export function createHost(input: {
   const local = definitions.filter(
     (definition) =>
       runsOn(definition, os) &&
-      (!ENTERPRISE_ENABLED || !["updater", "wsl", "pairing", "browser"].includes(definition.id)),
+      (!ENTERPRISE_ENABLED || !["updater", "wsl", "pairing", "browser", "ssh"].includes(definition.id)),
   )
 
   const manager = createManager(

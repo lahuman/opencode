@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8">
+<title>CHAI 브라우저 제어 설치 안내</title>
+<style>body{font:17px/1.8 system-ui;max-width:760px;margin:6vh auto;padding:24px;color:#203043}code{background:#eff3f8;padding:3px 6px}li{margin:16px 0}</style>
+<h1>CHAI 브라우저 제어</h1>
+<p>OpenCode Browse 0.4.0 · Windows x64 · 선택 기능</p>
+<p>확장은 모든 사이트의 탭과 디버거에 접근할 수 있습니다. 사내 정책이 허용하는 전용 프로필과 승인된 사이트에서만 사용하세요. 외부 통신은 방화벽에서 차단하세요.</p>
+<ol>
+<li>CHAI 압축을 고정 경로에 풉니다. Chrome 125 이상에서 <code>chrome://extensions</code> 또는 Edge에서 <code>edge://extensions</code>를 엽니다. 조직에서 허용한 경우 개발자 모드를 켜고 ‘압축해제된 확장 프로그램을 로드합니다’를 선택해 <code>resources\browse\extension</code> 폴더를 지정합니다. 정책으로 차단되면 관리자에게 문의하세요.</li>
+<li>CHAI 폴더의 <code>resources\browse\pair.cmd</code>를 실행합니다. 표시되는 JSON을 대상 프로젝트의 <code>opencode.jsonc</code>에 병합합니다. 기존 설정을 덮어쓰지 마세요. 경로가 바뀌면 새 경로로 수정하세요.</li>
+<li>확장 프로그램 옵션에서 <b>Advanced → Pairing code</b>를 열고 로컬 주소를 유지한 채 일회용 코드를 입력한 후 <b>Connect</b>를 누릅니다. 코드를 채팅에 입력하거나 공유하지 마세요.</li>
+<li>CHAI를 다시 시작하고 프로젝트의 MCP 목록에서 <code>browse</code> 연결을 확인합니다. 승인된 테스트 탭에서만 확장 아이콘을 눌러 제어를 허용하세요.</li>
+</ol>
+<p>사용을 중단하려면 프로젝트에서 browse 항목을 제거하고 확장 프로그램을 삭제하세요. 서버 연결 해제는 해당 폴더에서 <code>.\browse.exe pair --list</code>로 확인 후 <code>.\browse.exe pair --revoke 브라우저ID</code>로 진행합니다.</p>
+<p>오프라인 배포본은 자동 업데이트를 끕니다. 관리자가 검증한 새 ZIP으로 교체하세요.</p>
+</html>
