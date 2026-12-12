@@ -1,5 +1,7 @@
 # CHAI: Windows Portable ZIP Release
 
+For internal model setup and acceptance, see [CHAI LiteLLM 운영 가이드](./litellm.md).
+
 This runbook is the only supported operator path from a reviewed source revision to Windows acceptance for the CHAI portable release. It produces an unsigned Windows x64 ZIP and its integrity artifacts; it does not install the application, register a protocol, migrate data from the former Pilot application, or remove user data.
 
 ## Maintain the CHAI offline branch

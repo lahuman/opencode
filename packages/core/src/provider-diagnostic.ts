@@ -127,8 +127,10 @@ const layer = Layer.effect(
         return yield* Effect.gen(function* () {
           const selected = yield* resolver.resolve({ providerID, id: Model.ID.make(input.modelID) })
           if (!selected) return failure("basic", "model")
-          const request = ai.request({ model: selected.model, prompt: "Reply with OK." })
-          if (Enterprise.enabled()) {
+          const offline = Enterprise.enabled()
+          const maxTokens = offline ? Math.min(256, selected.limit.output || 256) : undefined
+          const request = ai.request({ model: selected.model, prompt: "Reply with OK.", maxTokens })
+          if (offline) {
             const policy = Enterprise.settings()
             const provider = policy.catalog.providers.find((provider) => provider.id === providerID)
             if (!provider) return failure("basic", "model")
@@ -145,11 +147,12 @@ const layer = Layer.effect(
                 body: JSON.stringify({
                   model: input.modelID,
                   stream: false,
+                  [selected.model.compatibility?.maxTokensField ?? "max_tokens"]: maxTokens,
                   messages: [{ role: "user", content: "Reply with OK." }],
                 }),
               })
               return { ok: response.ok, status: response.status, body: await response.text() }
-            }).pipe(Effect.timeout("15 seconds"))
+            }).pipe(Effect.timeout("60 seconds"))
             if (!response.ok)
               return failure(
                 "basic",
@@ -177,12 +180,14 @@ const layer = Layer.effect(
             )
           )
             return failure("streaming", "stream")
-          if (input.checkToolCall) {
+          const checkTools = input.checkToolCall && (!offline || selected.capabilities.tools)
+          if (checkTools) {
             state.stage = "toolCall"
             const result = yield* llm
               .generate(
                 ai.request({
                   model: selected.model,
+                  maxTokens,
                   prompt: "Call the enterprise_probe tool once.",
                   tools: [
                     {
@@ -205,7 +210,7 @@ const layer = Layer.effect(
           }
           return {
             ok: true,
-            checks: { basic: "pass", streaming: "pass", toolCall: input.checkToolCall ? "pass" : "skipped" },
+            checks: { basic: "pass", streaming: "pass", toolCall: checkTools ? "pass" : "skipped" },
           } satisfies Result
         }).pipe(
           Effect.catchCause((cause) => {

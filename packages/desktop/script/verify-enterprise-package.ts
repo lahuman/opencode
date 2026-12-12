@@ -261,8 +261,10 @@ function validateEnterprisePackageFiles(files: EnterprisePackageFiles) {
 
   if (
     !isObject(defaults) ||
-    !Array.isArray(defaults.enabled_providers) ||
-    !defaults.enabled_providers.includes("company-llm")
+    !isObject(defaults.permission) ||
+    defaults.permission.webfetch !== "deny" ||
+    defaults.permission.websearch !== "deny" ||
+    ["provider", "providers", "enabled_providers"].some((key) => Object.hasOwn(defaults, key))
   ) {
     throw new Error("Portable package defaults are invalid")
   }

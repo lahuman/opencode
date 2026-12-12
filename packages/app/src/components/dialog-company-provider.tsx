@@ -60,6 +60,7 @@ export function useCompanyProviderSettingsState() {
     setChecking(true)
 
     const response = await diagnoseCompanyProvider(
+      (signal) => serverSDK.api.model.list(undefined, { signal }),
       (input) => serverSDK.api.provider.diagnose(input),
       provider.id,
       model.id,
@@ -428,6 +429,7 @@ export function DialogCompanyProvider(props: { onBack?: () => void }) {
     setState({ action: "diagnose", result: undefined, error: undefined })
 
     const response = await diagnoseCompanyProvider(
+      (signal) => serverSDK.api.model.list(undefined, { signal }),
       (input) => serverSDK.api.provider.diagnose(input),
       providerID,
       modelID,

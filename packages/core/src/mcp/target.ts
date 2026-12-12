@@ -2,6 +2,7 @@ export * as McpTarget from "./target.js"
 
 import type { Mcp } from "@opencode/schema/mcp"
 import { Result } from "effect"
+import { Enterprise } from "../enterprise.js"
 import { McpError } from "./errors.js"
 
 export interface Local {
@@ -44,6 +45,14 @@ export const remote = (
   const metadata = oauth?.auth_server_metadata_url ? URL.parse(oauth.auth_server_metadata_url) : undefined
   if (metadata === null)
     return invalid(server, `Invalid MCP OAuth auth_server_metadata_url: ${oauth?.auth_server_metadata_url}`)
+  if (Enterprise.enabled()) {
+    try {
+      Enterprise.requireURL(url.href)
+      if (metadata) Enterprise.requireURL(metadata.href)
+    } catch {
+      return invalid(server, "Enterprise offline policy blocked the MCP destination")
+    }
+  }
   return Result.succeed({ type: "remote", config, url, redirect, metadata })
 }
 

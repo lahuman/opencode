@@ -441,6 +441,21 @@ function fetchModels(
   )
 }
 
+// Offline installations only need metadata for manually registered aliases, never the raw proxy payload.
+export function liteLLMModelInfo(input: unknown) {
+  const response = Schema.decodeUnknownSync(List)(input)
+  const deployments = response.data.flatMap((raw) => Option.toArray(decodeDeployment(raw)))
+  return group(deployments).map(({ id, context, output, tools, vision }) => ({
+    id,
+    context,
+    output,
+    tools: deployments.some((item) => item.model_name === id && item.model_info?.supports_function_calling != null)
+      ? tools
+      : undefined,
+    vision,
+  }))
+}
+
 // One model name can be several deployments that LiteLLM balances between, so a request may reach any of them: the
 // model gets the smallest limits and only the capabilities all of them report.
 function group(deployments: readonly Deployment[]): readonly Discovered[] {

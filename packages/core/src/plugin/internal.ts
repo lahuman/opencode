@@ -289,8 +289,9 @@ const post = [
   // Run the dynamic npm SDK loader after SDK, instance, and external plugins register their `sdk` hooks.
   DynamicProviderPlugin,
   ConfigObservers.websearch,
-  ConfigPolicyPlugin.Plugin,
   EnterprisePlugin.Plugin,
+  // Apply denials after the offline catalog adds its registered providers.
+  ConfigPolicyPlugin.Plugin,
 ] as const satisfies readonly InternalPlugin[]
 
 // Repository config must not switch off policy enforcement or the Console connection that delivers

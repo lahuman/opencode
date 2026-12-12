@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, jest, test } from "bun:test"
 import {
   applyEnterpriseProviderUpdate,
   companyProviderCanStart,
@@ -266,10 +266,55 @@ describe("enterprise provider presentation state", () => {
 })
 
 describe("enterprise diagnostics", () => {
-  test("targets the selected provider and model", async () => {
+  test("waits for the exact provider and model before issuing a single diagnostic", async () => {
+    jest.useFakeTimers()
     const requests: unknown[] = []
-    await diagnoseCompanyProvider(async (input) => requests.push(input), "internal", "code")
-    expect(requests).toEqual([{ providerID: "internal", modelID: "code", checkToolCall: true }])
+
+    const catalogs = [
+      [
+        { providerID: "other", id: "code" },
+        { providerID: "internal", id: "other" },
+      ],
+      [{ providerID: "internal", id: "code" }],
+    ]
+
+    try {
+      const pending = diagnoseCompanyProvider(
+        async () => ({ data: catalogs.shift() ?? [] }),
+        async (input) => requests.push(input),
+        "internal",
+        "code",
+      )
+
+      for (let i = 0; i < 10 && jest.getTimerCount() < 2; i++) await Promise.resolve()
+
+      expect(requests).toEqual([])
+      jest.advanceTimersToNextTimer()
+      await pending
+      expect(catalogs).toHaveLength(0)
+      expect(requests).toEqual([{ providerID: "internal", modelID: "code", checkToolCall: true }])
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  test("a stalled catalog read releases the diagnostic and preserves its failure", async () => {
+    jest.useFakeTimers()
+    const failure = new Error("Model unavailable")
+
+    try {
+      const pending = diagnoseCompanyProvider(
+        (signal) => new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+        () => Promise.reject(failure),
+        "internal",
+        "code",
+      )
+
+      jest.runAllTimers()
+      await expect(pending).rejects.toBe(failure)
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   test("creates a stable diagnostic result for network failures", () => {

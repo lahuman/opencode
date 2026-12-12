@@ -5,6 +5,8 @@ import { Provider } from "@opencode/schema/provider"
 import { Model } from "@opencode/schema/model"
 import { Effect } from "effect"
 import { Enterprise } from "../enterprise.js"
+import { SharedCache } from "../shared-cache.js"
+import { liteLLMModelInfo } from "./provider/litellm.js"
 import PROMPT from "./system-prompt/enterprise.txt" with { type: "text" }
 
 export const Plugin = define({
@@ -13,9 +15,12 @@ export const Plugin = define({
     if (!Enterprise.enabled()) return
     const policy = Enterprise.settings()
     const catalog = new Map(policy.catalog.providers.map((provider) => [provider.id, provider]))
+    const noTools = new Set<string>()
+    const metadata = new Map<string, ReturnType<typeof liteLLMModelInfo>[number]>()
     for (const name of ["context", "generate", "title", "compaction"] as const)
       yield* ctx.session.hook(name, (event) => {
         if (!event.system.some((part) => part.text === PROMPT)) event.system.push({ type: "text", text: PROMPT })
+        if ("tools" in event && noTools.has(`${event.model.providerID}/${event.model.id}`)) event.tools = {}
         return Effect.void
       })
 
@@ -29,8 +34,10 @@ export const Plugin = define({
           provider.name = item.id
           provider.activation = "enabled"
           provider.integrationID = undefined
+          provider.experimental = undefined
           provider.canonical = undefined
           provider.package = "@opencode/ai/providers/openai-compatible"
+          provider.compatibility = { maxTokensField: "max_tokens", ...provider.compatibility }
           provider.headers = undefined
           provider.settings = {
             ...Object.fromEntries(
@@ -48,6 +55,18 @@ export const Plugin = define({
         for (const model of item.models) {
           providers.models.update(id, Model.ID.make(model.id), (current) => {
             current.name = model.id
+            // Project and managed model overlays run after the provider catalog is built.
+            const info = item.id === "litellm" ? metadata.get(model.id) : undefined
+            const context = info?.context || 32_768
+            current.limit = {
+              context,
+              output: Math.min(info?.output || 4_096, 4_096, Math.max(1, Math.floor(context / 2))),
+            }
+            current.capabilities = {
+              tools: info?.tools ?? true,
+              input: info?.vision ? ["text", "image"] : ["text"],
+              output: ["text"],
+            }
             current.package = undefined
             current.headers = undefined
           })
@@ -56,13 +75,16 @@ export const Plugin = define({
     })
 
     yield* ctx.model.transform((models) => {
+      noTools.clear()
       for (const model of models.list()) {
         const provider = catalog.get(model.providerID)
         if (!provider?.models.some((item) => item.id === model.id)) {
           models.remove(model.providerID, model.id)
           continue
         }
+        if (!model.capabilities.tools) noTools.add(`${model.providerID}/${model.id}`)
         models.update(model.providerID, model.id, (current) => {
+          current.modelID = model.id
           current.package = undefined
           current.headers = undefined
           current.settings = Object.fromEntries(
@@ -105,5 +127,37 @@ export const Plugin = define({
         ? Effect.die(new Error("Enterprise provider redirects are disabled"))
         : Effect.void,
     )
+
+    const proxy = catalog.get("litellm")
+    if (!proxy?.models.length) return
+    const cache = yield* SharedCache.Service
+    const root = proxy.baseURL.replace(/\/+$/, "").replace(/\/v1$/, "")
+    const url = Enterprise.requireURL(`${root}/v1/model/info`, policy.providerOrigins)
+    const headers = Enterprise.requestHeaders(proxy.id)
+    // Inference-only keys may not read deployment metadata. Never delay plugin activation or follow redirects.
+    yield* cache
+      .get({
+        key: `enterprise-litellm:${url.href}:${SharedCache.fingerprint(JSON.stringify(headers))}`,
+        load: Effect.tryPromise(async (signal) => {
+          const response = await fetch(url, { headers, signal, redirect: "error" })
+          if (!response.ok) {
+            await response.body?.cancel()
+            return []
+          }
+          return liteLLMModelInfo(await response.json())
+        }).pipe(
+          Effect.timeout("5 seconds"),
+          Effect.orElseSucceed(() => []),
+        ),
+      })
+      .pipe(
+        Effect.flatMap((items) => {
+          for (const item of items) {
+            if (proxy.models.some((model) => model.id === item.id)) metadata.set(item.id, item)
+          }
+          return metadata.size ? ctx.provider.reload() : Effect.void
+        }),
+        Effect.forkScoped(),
+      )
   }),
 })

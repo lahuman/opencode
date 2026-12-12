@@ -29,7 +29,7 @@ const required = [
 
 const enterpriseGuide = await Bun.file(new URL("../resources/enterprise/company-guide.md", import.meta.url)).text()
 
-const enterpriseDefaults = JSON.stringify({ enabled_providers: ["company-llm"] })
+const enterpriseDefaults = await Bun.file(new URL("../resources/enterprise/opencode.jsonc", import.meta.url)).text()
 
 const enterpriseModels = JSON.stringify({ providers: [] })
 
@@ -91,6 +91,14 @@ test.each(required)("rejects a package directory at %s", async (relative) => {
   )
 })
 
+async function linkPayload(target: string, destination: string) {
+  // Windows without symlink privileges can still exercise the reparse-point guard using a junction.
+  await symlink(target, destination, "file").catch((error: NodeJS.ErrnoException) => {
+    if (process.platform !== "win32" || error.code !== "EPERM") throw error
+    return symlink(path.dirname(target), destination, "junction")
+  })
+}
+
 test("rejects a required payload symlinked outside the package root", async () => {
   const root = await portableFixture()
   const outside = await temporaryDirectory("enterprise-portable-outside-")
@@ -98,7 +106,7 @@ test("rejects a required payload symlinked outside the package root", async () =
   const target = path.join(outside, "CHAI.exe")
   await Bun.write(target, "portable executable")
   await rm(executable)
-  await symlink(target, executable, "file")
+  await linkPayload(target, executable)
 
   await expect(verifyEnterprisePackage(root)).rejects.toThrow("Portable package is missing required files")
 })
@@ -119,7 +127,7 @@ test("rejects an extra payload symlink in the unpacked tree", async () => {
   const outside = await temporaryDirectory("enterprise-portable-outside-")
   const target = path.join(outside, "extra.dll")
   await Bun.write(target, "outside payload")
-  await symlink(target, path.join(root, "resources/extra.dll"), "file")
+  await linkPayload(target, path.join(root, "resources/extra.dll"))
 
   await expect(verifyEnterprisePackage(root)).rejects.toThrow("Portable package is missing required files")
 })
@@ -146,9 +154,13 @@ test("rejects a package root reached through a linked grandparent", async () => 
   )
 })
 
-test("rejects defaults without the company provider", async () => {
+test.each([
+  { enabled_providers: ["company-llm"], permission: { webfetch: "deny", websearch: "deny" } },
+  { permission: { webfetch: "allow", websearch: "deny" } },
+  { permission: { webfetch: "deny", websearch: "allow" } },
+])("rejects a fixed provider list or open web defaults %j", async (defaults) => {
   const root = await portableFixture()
-  await Bun.write(path.join(root, "resources/enterprise/opencode.jsonc"), JSON.stringify({ enabled_providers: [] }))
+  await Bun.write(path.join(root, "resources/enterprise/opencode.jsonc"), JSON.stringify(defaults))
 
   await expect(verifyEnterprisePackage(root)).rejects.toThrow("Portable package defaults")
 })
@@ -178,7 +190,7 @@ test("rejects enterprise resources changed after manifest creation", async () =>
   const root = await portableFixture()
   await Bun.write(
     path.join(root, "resources/enterprise/opencode.jsonc"),
-    JSON.stringify({ enabled_providers: ["company-llm"], theme: "company" }),
+    enterpriseDefaults + "\n",
   )
 
   await expect(verifyEnterprisePackage(root)).rejects.toThrow("Portable package enterprise manifest")
@@ -590,7 +602,7 @@ test("rejects a traversal directory entry", async () => {
   await expect(verifyEnterpriseArchive(archive)).rejects.toThrow("Portable package archive")
 })
 
-test("rejects archive defaults without the company provider", async () => {
+test("rejects archive defaults without explicit web restrictions", async () => {
   const archive = await archiveFixture(required, { "resources/enterprise/opencode.jsonc": JSON.stringify({}) })
 
   await expect(verifyEnterpriseArchive(archive)).rejects.toThrow("Portable package defaults")

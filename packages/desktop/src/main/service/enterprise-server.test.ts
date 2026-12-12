@@ -5,9 +5,10 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { launchEnterpriseProcess } from "./enterprise-process"
 
-test("runs authenticated company diagnostics through the private V2 desktop service", async () => {
+test.each([200, 403])("runs private desktop diagnostics with LiteLLM metadata HTTP %i", async (status) => {
+  const denied = status === 403
   const root = await mkdtemp(path.join(tmpdir(), "chai-server-"))
-  const observed: { authorization: string | null; gateway: string | null; stream: boolean }[] = []
+  const observed: { authorization: string | null; gateway: string | null; stream: boolean; tokens?: number }[] = []
   let mode = "pass"
   let redirected = 0
 
@@ -21,16 +22,37 @@ test("runs authenticated company diagnostics through the private V2 desktop serv
     },
   })
 
+  const discovery: string[] = []
   const endpoint = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
+      if (request.method === "GET") {
+        discovery.push(new URL(request.url).pathname)
+        if (request.headers.get("authorization") !== "Bearer private-probe-key")
+          return new Response(null, { status: 401 })
+        if (denied) return new Response(null, { status })
+        return Response.json({
+          data: [
+            {
+              model_name: "team/code",
+              model_info: { max_input_tokens: 16384, max_output_tokens: 2048, supports_function_calling: true },
+            },
+            {
+              model_name: "team/code",
+              model_info: { max_input_tokens: 12288, max_output_tokens: 1536, supports_function_calling: false },
+            },
+            { model_name: "hidden" },
+          ],
+        })
+      }
       // SAFETY: The local server receives the JSON request sent by the enterprise client in this test.
-      const body = (await request.json()) as { stream?: boolean; tools?: unknown[] }
+      const body = (await request.json()) as { stream?: boolean; tools?: unknown[]; max_tokens?: number }
       observed.push({
         authorization: request.headers.get("Authorization"),
         gateway: request.headers.get("X-Gateway"),
         stream: Boolean(body.stream),
+        tokens: body.max_tokens,
       })
 
       if (mode === "redirect") return Response.redirect(destination.url, 302)
@@ -128,6 +150,19 @@ test("runs authenticated company diagnostics through the private V2 desktop serv
         XDG_CACHE_HOME: path.join(root, "cache"),
         XDG_STATE_HOME: path.join(root, "state"),
         OPENCODE_ENTERPRISE_OFFLINE: "1",
+        OPENCODE_ENTERPRISE_DEFAULTS_PATH: fileURLToPath(
+          new URL("../../../resources/enterprise/opencode.jsonc", import.meta.url),
+        ),
+        OPENCODE_CONFIG_CONTENT: JSON.stringify({
+          providers: {
+            local: {
+              models: {
+                small: { limit: { context: 8192, output: 1024 }, capabilities: { tools: false } },
+              },
+            },
+          },
+          policies: [{ action: "provider.use", resource: "blocked", effect: "deny" }],
+        }),
         OPENCODE_ENTERPRISE_ALLOWED_ORIGINS: "",
         OPENCODE_CONFIG_PROJECT_DISABLE: "1",
         OPENCODE_DISABLE_EMBEDDED_WEB_UI: "1",
@@ -142,13 +177,19 @@ test("runs authenticated company diagnostics through the private V2 desktop serv
               id: "company",
               name: "Company",
               baseURL: new URL("/v1", endpoint.url).href,
-              models: [{ id: "company-model", name: "Company model" }],
+              models: [{ id: "company-model" }],
             },
+            { id: "litellm", baseURL: new URL("/team/v1", endpoint.url).href, models: [{ id: "team/code" }] },
+            { id: "local", baseURL: new URL("/v1", endpoint.url).href, models: [{ id: "small" }] },
+            { id: "blocked", baseURL: new URL("/v1", endpoint.url).href, models: [{ id: "disabled" }] },
           ],
         },
         credentials: {
           schemaVersion: 3,
-          providers: { company: { apiKey: "private-probe-key", headers: { "X-Gateway": "private-gateway-token" } } },
+          providers: {
+            litellm: { apiKey: "private-probe-key", headers: {} },
+            company: { apiKey: "private-probe-key", headers: { "X-Gateway": "private-gateway-token" } },
+          },
         },
       },
     })
@@ -169,11 +210,11 @@ test("runs authenticated company diagnostics through the private V2 desktop serv
         "Content-Type": "application/json",
       }
 
-      const diagnostic = async () => {
-        const response = await fetch(new URL("/api/provider/company/diagnose", server.url), {
+      const diagnostic = async (providerID = "company", modelID = "company-model") => {
+        const response = await fetch(new URL(`/api/provider/${providerID}/diagnose`, server.url), {
           method: "POST",
           headers,
-          body: JSON.stringify({ modelID: "company-model", checkToolCall: true }),
+          body: JSON.stringify({ modelID, checkToolCall: true }),
         })
 
         expect(response.status).toBe(200)
@@ -190,11 +231,30 @@ test("runs authenticated company diagnostics through the private V2 desktop serv
       while (true) {
         const response = await fetch(new URL("/api/model", server.url), { headers })
         expect(response.status).toBe(200)
-        const catalog = await response.json<{ data: { providerID: string; id: string }[] }>()
+        const catalog = await response.json<{
+          data: { providerID: string; id: string; limit: { context: number } }[]
+        }>()
 
-        if (catalog.data.some((model) => model.providerID === "company" && model.id === "company-model")) break
+        if (discovery.length && catalog.data.some((model) => model.providerID === "litellm" && model.limit.context === (denied ? 32768 : 12288))) {
+          expect(discovery).toContain("/team/v1/model/info")
+          expect(catalog.data.some((model) => model.id === "hidden")).toBe(false)
+          expect(catalog.data.find((model) => model.id === "team/code")).toMatchObject({
+            limit: denied ? { context: 32768, output: 4096 } : { context: 12288, output: 1536 },
+            capabilities: { tools: denied },
+          })
+          expect(catalog.data.find((model) => model.id === "company-model")).toMatchObject({
+            limit: { context: 32768, output: 4096 },
+            capabilities: { input: ["text"], tools: true },
+          })
+          expect(catalog.data.find((model) => model.id === "small")).toMatchObject({
+            limit: { context: 8192, output: 1024 },
+            capabilities: { tools: false },
+          })
+          expect(catalog.data.some((model) => model.providerID === "blocked")).toBe(false)
+          break
+        }
 
-        if (performance.now() >= deadline) throw new Error("Timed out waiting for company/company-model")
+        if (performance.now() >= deadline) throw new Error("Timed out waiting for LiteLLM metadata")
         await Bun.sleep(100)
       }
 
@@ -203,6 +263,7 @@ test("runs authenticated company diagnostics through the private V2 desktop serv
         checks: { basic: "pass", streaming: "pass", toolCall: "pass" },
       })
       expect(observed.map((request) => request.stream)).toEqual([false, true, true])
+      expect(observed.map((request) => request.tokens)).toEqual([256, 256, 256])
       expect(
         observed.every(
           (request) =>
@@ -212,6 +273,19 @@ test("runs authenticated company diagnostics through the private V2 desktop serv
       const providers = await (await fetch(new URL("/api/provider", server.url), { headers })).text()
       expect(providers).not.toMatch(/private-probe-key|private-gateway-token/)
 
+      expect((await diagnostic("local", "small")).data).toEqual({
+        ok: true,
+        checks: { basic: "pass", streaming: "pass", toolCall: "skipped" },
+      })
+      expect(observed.slice(3)).toEqual([
+        { authorization: null, gateway: null, stream: false, tokens: 256 },
+        { authorization: null, gateway: null, stream: true, tokens: 256 },
+      ])
+
+      expect((await diagnostic("litellm", "team/code")).data).toEqual({
+        ok: true,
+        checks: { basic: "pass", streaming: "pass", toolCall: denied ? "pass" : "skipped" },
+      })
       const persisted = await fetch(new URL("/api/credential", server.url), {
         method: "POST",
         headers,

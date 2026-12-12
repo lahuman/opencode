@@ -3,6 +3,7 @@ export * as CodeModeFetch from "./fetch.js"
 import { Extension, Host } from "@opencode/codemode"
 import { isRecord } from "@opencode/util/record"
 import { Effect, Option } from "effect"
+import { Enterprise } from "../enterprise.js"
 import { Location } from "../location.js"
 import { Permission } from "../permission.js"
 import { CodeModeApi } from "./api.js"
@@ -67,7 +68,10 @@ const fetch = (input: string | URL, given: Init = {}) =>
     let request = init
     for (let redirects = 0; ; redirects++) {
       const response = yield* Effect.tryPromise({
-        try: () => globalThis.fetch(target, { ...request, redirect: "manual", signal }),
+        try: () => {
+          if (Enterprise.enabled()) Enterprise.requireURL(target)
+          return globalThis.fetch(target, { ...request, redirect: "manual", signal })
+        },
         catch: (error) => error,
       })
       const location = response.headers.get("location")

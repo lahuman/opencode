@@ -65,6 +65,26 @@ describe("enterprise readiness", () => {
     })
   })
 
+  test("accepts a working keyless model without claiming tool support", async () => {
+    const report = await createEnterpriseReadinessReport({
+      packageVerified: true,
+      appDataWritable: async () => true,
+      encryptionAvailable: true,
+      credentialConfigured: false,
+      findExecutable: async () => true,
+      provider: parseEnterpriseProviderDiagnostic({
+        ok: true,
+        checks: { basic: "pass", streaming: "pass", toolCall: "skipped" },
+      }),
+    })
+
+    expect(report.checks.find((check) => check.id === "credentials")).toMatchObject({
+      status: "pass",
+      code: "credentials_not_required",
+    })
+    expect(report.checks.find((check) => check.id === "llm.tool_call")).toMatchObject({ status: "warn" })
+  })
+
   test("fails closed for DPAPI and classifies authentication while warning for missing optional tools", async () => {
     const report = await createEnterpriseReadinessReport({
       packageVerified: true,

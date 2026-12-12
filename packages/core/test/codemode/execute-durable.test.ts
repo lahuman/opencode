@@ -72,12 +72,12 @@ const executeTool = (
 }
 
 // A run with no tools of its own, for programs that only use the fetch global.
-const fetchPhases = () => {
+const fetchPhases = (permission = allowAll) => {
   const created = CodeModeTool.create({
     inventory: { tools: new Map() },
     mode: CodeModeTool.plain,
     executeTool: () => Effect.die("The runtime runs tool calls through Run."),
-    permission: allowAll,
+    permission,
   })
   const phases = durablePhases(created.execute)
   if (phases === undefined) throw new Error("execute is not durable")
@@ -826,6 +826,49 @@ describe("execute as a durable tool", () => {
       { file: "a.txt", status: "modified", additions: 1, deletions: 0, patch: "+a" },
     ])
     expect(settled.output.files).toEqual([expect.objectContaining({ name: "a" })])
+  })
+
+  test("offline fetch checks both the initial URL and redirected destinations", async () => {
+    const previous = {
+      OPENCODE_ENTERPRISE_OFFLINE: process.env.OPENCODE_ENTERPRISE_OFFLINE,
+      OPENCODE_ENTERPRISE_ALLOWED_ORIGINS: process.env.OPENCODE_ENTERPRISE_ALLOWED_ORIGINS,
+    }
+    const requests: string[] = []
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const path = new URL(request.url).pathname
+        requests.push(path)
+        if (path === "/redirect") return Response.redirect("https://unapproved.invalid/")
+        return new Response("ok")
+      },
+    })
+    try {
+      process.env.OPENCODE_ENTERPRISE_OFFLINE = "1"
+      process.env.OPENCODE_ENTERPRISE_ALLOWED_ORIGINS = server.url.origin
+      const phases = fetchPhases(permissionService({ assert: () => Effect.void, assertNotDenied: () => Effect.void }))
+      const store = CodeModeSnapshots.memory()
+      const code = `
+        const results = []
+        for (const url of ["https://unapproved.invalid/", "${server.url.origin}/redirect", "${server.url.origin}/"]) {
+          try { results.push(await (await fetch(url)).text()) }
+          catch (error) { results.push(error.message) }
+        }
+        return results
+      `
+      const data = startData(await run(phases.start({ code }, context), store))
+      const result = await run(phases.wait(data, context), store)
+      const blocked = "Enterprise offline policy blocked the destination"
+      expect(result.output).toMatchObject({ output: JSON.stringify([blocked, blocked, "ok"]) })
+      expect(requests).toEqual(["/redirect", "/"])
+    } finally {
+      server.stop(true)
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+    }
   })
 
   test("a GET in flight is aborted and the body comes from the request sent again on resume", async () => {

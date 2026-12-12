@@ -26,6 +26,7 @@ import { Cause, Clock, Data, Deferred, Duration, Effect, Exit, Option, Result, S
 import { FetchHttpClient } from "effect/http"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { Credential } from "../credential.js"
+import { Enterprise } from "../enterprise.js"
 import type { Identity } from "../identity.js"
 import { OauthLoopback } from "../oauth/loopback.js"
 import { OauthCallbackPage } from "../oauth/page.js"
@@ -59,7 +60,13 @@ export const loggedFetch = (fields: { readonly server: string; readonly director
     const fetch = yield* FetchHttpClient.Fetch
     // Bun's idle deadline is off because a tool call can stay silent for minutes; the MCP execution timeout still
     // applies. Requests use `FetchHttpClient.Fetch`, which an embedder can replace, rather than the global fetch.
-    const send: FetchLike = (url, init) => fetch(url, { ...init, timeout: false } as BunFetchRequestInit)
+    const send: FetchLike = async (url, init) => {
+      const options = { ...init, timeout: false } as BunFetchRequestInit
+      if (!Enterprise.enabled()) return fetch(url, options)
+      // Discovery and token exchanges can name a different origin than the configured MCP endpoint.
+      Enterprise.requireURL(String(url))
+      return fetch(url, { ...options, redirect: "error" })
+    }
     const annotations = (url: string | URL, init: RequestInit | undefined, operation?: "refresh" | "exchange") => ({
       ...fields,
       requestID: crypto.randomUUID(),

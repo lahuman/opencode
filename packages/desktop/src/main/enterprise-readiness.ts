@@ -39,7 +39,7 @@ export function parseEnterpriseProviderDiagnostic(value: Schema.Json | undefined
   const basic = diagnosticStage(value.checks.basic)
   const streaming = diagnosticStage(value.checks.streaming)
   const toolCall = diagnosticStage(value.checks.toolCall)
-  const passed = basic === "pass" && streaming === "pass" && toolCall === "pass"
+  const passed = basic === "pass" && streaming === "pass" && toolCall !== "fail"
 
   if (value.ok !== passed) invalidDiagnostic()
 
@@ -55,7 +55,7 @@ export function parseEnterpriseProviderDiagnostic(value: Schema.Json | undefined
 
   if (!isJsonObject(value.failure) || !isString(value.failure.kind)) invalidDiagnostic()
 
-  const kind = ["auth", "connection", "dns", "model", "response", "timeout", "tls"].includes(value.failure.kind)
+  const kind = ["auth", "connection", "dns", "model", "response", "timeout", "tls", "stream", "tool_call"].includes(value.failure.kind)
     ? value.failure.kind
     : "response"
 
@@ -110,7 +110,9 @@ export async function createEnterpriseReadinessReport(input: {
         }
       : input.credentialConfigured
       ? { id: "credentials", status: "pass", code: "credentials_configured", message: "Company LLM credentials are configured" }
-      : { id: "credentials", status: "warn", code: "credentials_missing", message: "Company LLM credentials must be entered" },
+      : input.provider?.checks.basic === "pass"
+      ? { id: "credentials", status: "pass", code: "credentials_not_required", message: "No default credentials saved. The connection test passed" }
+      : { id: "credentials", status: "warn", code: "credentials_missing", message: "No credentials saved. Run the connection test or configure authentication if required" },
     ...providerChecks(input.provider),
     tools.find((tool) => tool.name === "git")?.found
       ? { id: "tool.git", status: "pass", code: "tool_git_found", message: "Git is available" }

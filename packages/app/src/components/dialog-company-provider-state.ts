@@ -183,11 +183,36 @@ export function companyProviderCanStart(action: CompanyProviderAction, ready: bo
   return action === undefined && ready
 }
 
-export function diagnoseCompanyProvider<T>(
-  diagnose: (input: { providerID: string; modelID: string; checkToolCall: boolean }) => T,
+export async function diagnoseCompanyProvider<T>(
+  list: (signal: AbortSignal) => Promise<{ data: readonly { providerID: string; id: string }[] }>,
+  diagnose: (input: { providerID: string; modelID: string; checkToolCall: boolean }) => Promise<T>,
   providerID: string,
   modelID: string,
 ) {
+  // A restarted sidecar can answer requests before its enterprise plugin publishes the catalog.
+  const controller = new AbortController()
+  const deadline = Promise.withResolvers<void>()
+
+  const timeout = setTimeout(() => {
+    deadline.resolve()
+    controller.abort()
+  }, 10_000)
+
+  try {
+    for (let delay = 100; !controller.signal.aborted; delay = Math.min(1_000, delay * 2)) {
+      const catalog = await Promise.race([list(controller.signal), deadline.promise]).catch(() => undefined)
+
+      if (!catalog || catalog.data.some((model) => model.providerID === providerID && model.id === modelID)) break
+      const next = Promise.withResolvers<void>()
+      const timer = setTimeout(next.resolve, delay)
+      await Promise.race([next.promise, deadline.promise])
+      clearTimeout(timer)
+    }
+  } finally {
+    clearTimeout(timeout)
+  }
+
+  // Only the diagnostic can report the actual failure, including an unavailable model.
   return diagnose({ providerID, modelID, checkToolCall: true })
 }
 

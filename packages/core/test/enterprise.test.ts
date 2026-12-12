@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { Info } from "@opencode/schema/config"
-import { Schema } from "effect"
+import { Effect, Result, Schema } from "effect"
+import { ConfigMCP } from "@opencode/schema/config/mcp"
+import { McpOAuth } from "../src/mcp/oauth"
+import { McpTarget } from "../src/mcp/target"
 import { Enterprise } from "../src/enterprise"
 
 const names = [
+  "OPENCODE_ENTERPRISE_OFFLINE",
   "OPENCODE_ENTERPRISE_PROVIDER_CATALOG",
   "OPENCODE_ENTERPRISE_ALLOWED_ORIGINS",
   "OPENCODE_ENTERPRISE_SKILL_PATHS",
@@ -31,6 +35,39 @@ afterEach(() => {
 })
 
 describe("enterprise runtime policy", () => {
+  test("MCP checks configured and discovered origins and never follows an offline redirect", async () => {
+    const requests: string[] = []
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const path = new URL(request.url).pathname
+        requests.push(path)
+        if (path === "/redirect") return Response.redirect(new URL("/followed", request.url).href)
+        return new Response("ok")
+      },
+    })
+    try {
+      process.env.OPENCODE_ENTERPRISE_OFFLINE = "1"
+      process.env.OPENCODE_ENTERPRISE_ALLOWED_ORIGINS = server.url.origin
+      const blocked = new ConfigMCP.Remote({ type: "remote", url: "https://llm.internal/v1" })
+      expect(Result.isFailure(McpTarget.parse("blocked", blocked))).toBe(true)
+      expect(Result.isSuccess(McpTarget.parse("local", new ConfigMCP.Local({ type: "local", command: ["tool"] })))).toBe(true)
+      expect(Result.isSuccess(McpTarget.parse("approved", new ConfigMCP.Remote({ type: "remote", url: server.url.href })))).toBe(true)
+      const fetch = await Effect.runPromise(McpOAuth.loggedFetch({ server: "offline" }))
+      await expect(fetch(blocked.url)).rejects.toThrow("Enterprise offline policy blocked")
+      expect(await (await fetch(server.url)).text()).toBe("ok")
+      await expect(fetch(new URL("/redirect", server.url))).rejects.toThrow()
+      expect(requests).toEqual(["/", "/redirect"])
+      delete process.env.OPENCODE_ENTERPRISE_OFFLINE
+      expect(Result.isSuccess(McpTarget.parse("ordinary", blocked))).toBe(true)
+      expect(await (await fetch(new URL("/redirect", server.url))).text()).toBe("ok")
+      expect(requests.at(-1)).toBe("/followed")
+    } finally {
+      server.stop(true)
+    }
+  })
+
   test.each(["", "https://unrelated.internal"])(
     "accepts registered providers independently of the build origin list: %s",
     (origins) => {

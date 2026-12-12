@@ -114,6 +114,7 @@ async function initialize() {
     setEnterpriseLogSecrets(Object.values(secrets.providers).flatMap((value) => [
       ...(value.apiKey ? [value.apiKey] : []), ...Object.values(value.headers),
     ]))
+    state.diagnostic = undefined
     await state.server?.stop()
     state.server = await launchEnterpriseProcess({
       command: state.command,
