@@ -42,6 +42,26 @@ export async function prepareBrowse() {
 
   // Replace the web installer before bundling so its commands never ship in the offline extension.
   await copyFile(path.join(output, "guide.html"), path.join(work, "onboarding.html"))
+  const status = path.join(work, "src/status")
+  await Bun.write(path.join(status, "install.ts"), 'export const installCommand = "pair.cmd"\n')
+  const describe = path.join(status, "describe.ts")
+  await Bun.write(
+    describe,
+    (await Bun.file(describe).text())
+      .replace(
+        /if \(state.status === "incompatible" && state.skew === "update-cli"\)[\s\S]*?(?=if \(state.status === "unpaired"\))/,
+        'if (state.status === "incompatible") return "Use the extension and browse.exe from the same approved CHAI ZIP, reload the extension and reconnect."\n  ',
+      )
+      .replace("Run the install command from the setup page", "Run pair.cmd in CHAI resources/browse"),
+  )
+  const form = path.join(status, "relay-form.tsx")
+  await Bun.write(
+    form,
+    (await Bun.file(form).text()).replace(
+      /On the agent's computer[^"]+/,
+      "Use the local relay and the code printed by pair.cmd.",
+    ),
+  )
   const settings = path.join(work, "src/status/settings.tsx")
   const source = await Bun.file(settings).text()
   await Bun.write(
@@ -51,7 +71,8 @@ export async function prepareBrowse() {
         /The relay runs on this computer[^"]+/,
         "Run pair.cmd in CHAI resources/browse. Keep the local relay address and enter the one-time code here.",
       )
-      .replace(/<Show when=\{state\(\)\?\.update\}>[\s\S]*?<\/Show>/, ""),
+      .replace(/<Show when=\{state\(\)\?\.update\}>[\s\S]*?<\/Show>/, "")
+      .replace(/<Show when=\{selfUpdatingInstall[\s\S]*?<\/Show>/, ""),
   )
   const protocol = path.join(work, "src/shared/protocol.ts")
   await Bun.write(
@@ -64,6 +85,15 @@ export async function prepareBrowse() {
   await $`bun install --frozen-lockfile --ignore-scripts`.cwd(work)
   await $`bun run build`.cwd(work).env({ ...process.env, OPENCODE_BROWSER_TEST_HOOKS: "0" })
   await rename(path.join(work, "dist"), path.join(output, "extension"))
+
+  for await (const file of new Bun.Glob("**/*.{js,html}").scan(output)) {
+    const content = await Bun.file(path.join(output, file)).text()
+
+    if (/opencode\.ai\/browse\/install|(?:npx|npm install -g) @opencode\/browse/.test(content)) {
+      throw new Error(`Online Browse installer in ${file}`)
+    }
+  }
+
   const target = path.resolve(import.meta.dir, "../resources/browse")
   await rename(target, path.join(work, "previous")).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error
