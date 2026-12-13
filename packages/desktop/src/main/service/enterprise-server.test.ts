@@ -8,6 +8,11 @@ import { launchEnterpriseProcess } from "./enterprise-process"
 test.each([200, 403])("runs private desktop diagnostics with LiteLLM metadata HTTP %i", async (status) => {
   const denied = status === 403
   const root = await mkdtemp(path.join(tmpdir(), "chai-server-"))
+  await Bun.write(
+    path.join(root, ".agents/skills/ego-browser/SKILL.md"),
+    "---\nname: ego-browser\ndescription: User browser\n---\nExternal",
+  )
+
   const observed: { authorization: string | null; gateway: string | null; stream: boolean; tokens?: number }[] = []
   let mode = "pass"
   let redirected = 0
@@ -268,6 +273,15 @@ test.each([200, 403])("runs private desktop diagnostics with LiteLLM metadata HT
         ok: true,
         checks: { basic: "pass", streaming: "pass", toolCall: "pass" },
       })
+      const skills = await fetch(new URL("/api/skill", server.url), { headers })
+      expect(skills.status).toBe(200)
+
+      const list = await skills.json<{ data: { id: string; content: string }[] }>()
+
+      expect(list.data.map((skill) => skill.id).sort()).toEqual(["chai", "chai-browser"])
+      expect(list.data.find((skill) => skill.id === "chai")?.content).toContain("litellm")
+      expect(list.data.find((skill) => skill.id === "chai-browser")?.content).toContain("resources/browse/extension")
+
       expect(observed.map((request) => request.stream)).toEqual([false, true, true])
       expect(observed.map((request) => request.tokens)).toEqual([256, 256, 256])
       expect(

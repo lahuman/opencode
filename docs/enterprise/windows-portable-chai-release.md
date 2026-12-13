@@ -142,7 +142,9 @@ CHAI uses the standard OpenCode Plan agent. Use `/plan` or the mode picker to se
 
 Select `/build` or choose Build from the mode picker before implementation. Repeating either command keeps the selected mode. New Desktop drafts start in Build.
 
-The portable package ships an empty enterprise skill catalog.
+CHAI embeds two default skills in the CLI. `chai` covers offline setup and diagnostics. `chai-browser` covers local pairing and Browse MCP operations. The optional desktop skill-pack catalog remains empty. Project skills and explicitly configured MCP skills remain available.
+
+During dev merges, keep upstream skill files unchanged. The offline branch in `packages/core/src/plugin/internal.ts` excludes the OpenCode and GitHub Report defaults and skips automatic discovery under `.agents` and `.claude`. Maintain CHAI content in `packages/core/src/plugin/enterprise-skills/` and its registration in `packages/core/src/plugin/enterprise.ts`. Run the desktop enterprise-server test with a clean profile to catch additional upstream defaults.
 
 For Windows acceptance, use the configured company model to verify that an analysis request stays in Plan, that an implementation request asks for an explicit mode change, and that selecting Build enables implementation. Reopen a saved Plan session to check that its selected agent persists.
 

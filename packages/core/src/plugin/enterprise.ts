@@ -3,6 +3,10 @@ export * as EnterprisePlugin from "./enterprise.js"
 import { define } from "@opencode/plugin/effect/plugin"
 import { Provider } from "@opencode/schema/provider"
 import { Model } from "@opencode/schema/model"
+import { Skill } from "@opencode/schema/skill"
+import { AbsolutePath } from "../schema.js"
+import chai from "./enterprise-skills/chai.md" with { type: "text" }
+import browser from "./enterprise-skills/chai-browser.md" with { type: "text" }
 import { Effect } from "effect"
 import { Enterprise } from "../enterprise.js"
 import { SharedCache } from "../shared-cache.js"
@@ -14,6 +18,24 @@ export const Plugin = define({
   effect: Effect.fn(function* (ctx) {
     if (!Enterprise.enabled()) return
     const policy = Enterprise.settings()
+    yield* ctx.skill.transform((editor) => {
+      // Code Mode registers its guide separately. Keep the tools and any local overrides.
+      if (editor.get("codemode-agents")?.path === "skill://codemode-agents/SKILL.md") editor.remove("codemode-agents")
+      for (const [id, description, content] of [
+        ["chai", "CHAI 사용법, 사내 LiteLLM 모델 설정, 토큰 한도, Plan 및 터미널 문제 해결", chai],
+        ["chai-browser", "CHAI 오프라인 브라우저 설치, 페어링 및 Browse MCP를 이용한 사내 웹 작업", browser],
+      ] as const) {
+        editor.add(
+          Skill.Info.make({
+            id: Skill.ID.make(id),
+            name: Skill.Name.make(id),
+            description,
+            path: AbsolutePath.make(`skill://${id}/SKILL.md`),
+            content,
+          }),
+        )
+      }
+    })
     const catalog = new Map(policy.catalog.providers.map((provider) => [provider.id, provider]))
     const noTools = new Set<string>()
     const metadata = new Map<string, ReturnType<typeof liteLLMModelInfo>[number]>()

@@ -330,10 +330,15 @@ export const list = Effect.fn("PluginInternal.list")(function* () {
             (plugin) =>
               !ProviderPlugins.some((provider) => provider.id === plugin.id) &&
               !WebSearchPlugins.some((search) => search.id === plugin.id) &&
+              plugin.id !== SkillPlugin.Plugin.id &&
               plugin.id !== WellKnownPlugin.Plugin.id,
           )
         : pre,
     ),
-    post: resolve(Enterprise.enabled() ? post.filter((plugin) => plugin.id !== BrowserPlugin.id) : post),
+    post: resolve(
+      Enterprise.enabled()
+        ? post.filter((plugin) => plugin.id !== BrowserPlugin.id && plugin.id !== ConfigSkillPlugin.CompatibilityPlugin.id)
+        : post,
+    ),
   }
 })
