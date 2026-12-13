@@ -19,6 +19,7 @@ export function createEnterpriseBridge(invoke: <K extends keyof EnterpriseAPI>(
     replaceProviderCredentials: (input) => invoke("replaceProviderCredentials", [input]),
     clearProviderCredentials: (id) => invoke("clearProviderCredentials", [id]),
     readGuide: () => invoke("readGuide", []),
+    browse: (action) => invoke("browse", [action]),
     readiness: (input) => invoke("readiness", [input]),
     stateBackups: () => invoke("stateBackups", []),
     restoreStateBackup: (id) => invoke("restoreStateBackup", [id]),

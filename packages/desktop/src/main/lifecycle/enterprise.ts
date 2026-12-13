@@ -1,4 +1,7 @@
 import { randomBytes } from "node:crypto"
+import { execFile } from "node:child_process"
+import { promisify } from "node:util"
+import { Schema } from "effect"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { app, safeStorage, shell } from "electron"
@@ -160,6 +163,30 @@ async function initialize() {
 
   const api = {
     ...providers,
+    async browse(action: "folder" | "pair" | "status") {
+      const root = join(enterpriseDir, "..", "browse")
+
+      if (action !== "status") {
+        const error = await shell.openPath(join(root, action === "folder" ? "extension" : "pair.cmd"))
+
+        if (error) throw new Error("Cannot open CHAI Browse")
+
+        return true
+      }
+
+      const result = await promisify(execFile)(join(root, "browse.exe"), ["status", "--json"], {
+        windowsHide: true,
+        timeout: 6000,
+        env: { ...process.env, OPENCODE_BROWSER_AUTO_UPDATE: "off", OPENCODE_BROWSER_UPDATE_CHECK: "0" },
+      })
+
+      const status = Schema.Struct({
+        relay: Schema.Struct({}),
+        extension: Schema.optionalKey(Schema.Struct({ connected: Schema.Boolean })),
+      })
+
+      return Schema.decodeUnknownSync(Schema.fromJsonString(status))(result.stdout).extension?.connected ?? false
+    },
     readGuide: () => readEnterpriseGuide({ enabled: true, path: join(enterpriseDir, "company-guide.md"), version: profile.guideVersion }),
     readiness: async (provider?: EnterpriseProviderDiagnostic) => {
       if (provider) state.diagnostic = provider

@@ -46,6 +46,7 @@ export async function registerEnterpriseHandlers() {
     ["replaceProviderCredentials", handler(Schema.Tuple([Schema.Struct({ providerID: Schema.String, credentials: Credentials })]), api.replaceProviderCredentials)],
     ["clearProviderCredentials", handler(Schema.Tuple([Schema.String]), api.clearProviderCredentials)],
     ["readGuide", handler(Schema.Tuple([]), api.readGuide)],
+    ["browse", handler(Schema.Tuple([Schema.Literals(["folder", "pair", "status"])]), api.browse)],
     ["readiness", handler(Schema.Tuple([Schema.UndefinedOr(Schema.Json)]), (input) => api.readiness(parseEnterpriseProviderDiagnostic(input)))],
     ["stateBackups", handler(Schema.Tuple([]), api.stateBackups)],
     ["restoreStateBackup", handler(Schema.Tuple([Schema.String]), api.restoreStateBackup)],

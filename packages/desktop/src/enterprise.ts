@@ -159,6 +159,10 @@ function isLoopback(url: URL) {
 }
 
 function isAuthenticatedPtyWebSocket(url: URL) {
+  if (/^\/api\/experimental\/persistent-pty\/pty[\w-]+\/connect$/.test(url.pathname)) {
+    return Boolean(url.searchParams.get("ticket")?.trim())
+  }
+
   if (!/^\/pty\/pty[^/]*\/connect$/.test(url.pathname)) return false
 
   return Boolean(url.searchParams.get("ticket") || url.searchParams.get("auth_token"))

@@ -10,6 +10,7 @@ import type { LocalProject } from "@/shell/state/layout"
 import { DialogServer } from "@/servers/connect/dialog"
 import { LocationProvider } from "@/workspaces/location"
 import { SettingsGeneral } from "./general/general"
+import { BrowseDialog } from "./general/browse"
 import { SettingsAppearance } from "./appearance/appearance"
 import { experimentalSettingsAvailable, SettingsExperimental } from "./experimental/experimental"
 import { SettingsKeybinds } from "./keybinds/keybinds"
@@ -232,7 +233,12 @@ function RootSettings() {
 
   const groups = createMemo<SettingsNavGroup[]>(() =>
     [
-      { items: rootClientTabs.map((item) => ({ ...item, label: language.t(item.label) })) },
+      {
+        items: [
+          ...rootClientTabs.map((item) => ({ ...item, label: language.t(item.label) })),
+          ...(platform.enterprise ? [{ value: "chai-browse", icon: pageIcons.extensions, label: "브라우저 제어 (MCP)" }] : []),
+        ],
+      },
       {
         items: [
           ...visibleServerTabs().map((item) => ({
@@ -263,6 +269,8 @@ function RootSettings() {
   )
 
   const change = (value: string) => {
+    if (value === "chai-browse" && platform.enterprise) return void dialog.push(() => <BrowseDialog />)
+
     if (value === "workspaces") setState("worktreeFilterReset", (current) => current + 1)
     surface.select(value)
   }

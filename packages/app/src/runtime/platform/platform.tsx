@@ -169,6 +169,7 @@ type PlatformBase = {
     }): Promise<EnterpriseProviderCatalogView>
     clearProviderCredentials(providerID: string): Promise<EnterpriseProviderCatalogView>
     readGuide(): Promise<{ version: string; markdown: string }>
+    browse(action: "folder" | "pair" | "status"): Promise<boolean>
     readiness(provider?: {
       ok: boolean
       checks: {

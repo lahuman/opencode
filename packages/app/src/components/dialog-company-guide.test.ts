@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { createCompanyGuideCommand, openEditionHelp } from "./dialog-company-guide"
 
 const providerAPI = {
+  browse: async () => false,
   providerCatalog: async () => ({ schemaVersion: 1 as const, providers: [] }),
   createProvider: async () => ({ schemaVersion: 1 as const, providers: [] }),
   updateProvider: async () => ({ schemaVersion: 1 as const, providers: [] }),

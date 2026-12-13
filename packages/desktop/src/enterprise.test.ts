@@ -353,6 +353,12 @@ describe("enterprise URL policy", () => {
 
   test("allows only authenticated loopback PTY websockets outside development", () => {
     const profile = enabledProfile()
+    const endpoint = "ws://127.0.0.1:4096/api/experimental/persistent-pty/pty_test/connect"
+
+    expect(enterpriseRendererRequestAllowed(profile, endpoint + "?ticket=once&cursor=0&input_protocol=1")).toBe(true)
+    expect(enterpriseRendererRequestAllowed(profile, endpoint + "?auth_token=legacy")).toBe(false)
+    expect(enterpriseRendererRequestAllowed(profile, endpoint + "?ticket=")).toBe(false)
+    expect(enterpriseRendererRequestAllowed(profile, endpoint.replace("127.0.0.1", "external.example") + "?ticket=x")).toBe(false)
 
     expect(
       enterpriseRendererRequestAllowed(
