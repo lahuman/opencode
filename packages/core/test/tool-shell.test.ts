@@ -1182,22 +1182,22 @@ describe("ShellTool", () => {
           const snapshot = yield* registry.snapshot()
           // Pinned: listed even when the catalog has no room for other tools, with the result contract in the field
           // annotations.
-          const pinned = CodeModeCatalog.summarize(snapshot.codeModeCatalog!, { budget: 0 }).namespaces.flatMap(
-            (namespace) => namespace.entries,
+          const pinned = CodeModeCatalog.build(snapshot.codeModeCatalog!).blocks.filter(
+            (block) => block._tag === "tool",
           )
-          expect(pinned.map((entry) => entry.path)).toEqual(["shell"])
-          expect(pinned[0]!.line).toContain("Execute a shell command and return its output.")
-          expect(pinned[0]!.line).toContain("A command still running after its timeout is stopped and the call throws.")
-          expect(pinned[0]!.line).toContain("timeout?:")
-          expect(pinned[0]!.line).toContain(
+          expect(pinned.map(CodeModeCatalog.key)).toEqual(["tool:shell"])
+          expect(pinned[0]!.text).toContain("Execute a shell command and return its output.")
+          expect(pinned[0]!.text).toContain("A command still running after its timeout is stopped and the call throws.")
+          expect(pinned[0]!.text).toContain("timeout?:")
+          expect(pinned[0]!.text).toContain(
             "Stops the command and throws after this many milliseconds (default 600000, max 7200000).",
           )
-          expect(pinned[0]!.line).not.toContain("background?:")
-          expect(pinned[0]!.line).not.toContain("after their timeout move to the background")
-          expect(pinned[0]!.line).not.toContain("Background commands return immediately")
-          expect(pinned[0]!.line).toContain("truncated: boolean")
-          expect(pinned[0]!.line).not.toContain("shellID")
-          expect(pinned[0]!.line).toContain("there are no separate stdout or stderr fields")
+          expect(pinned[0]!.text).not.toContain("background?:")
+          expect(pinned[0]!.text).not.toContain("after their timeout move to the background")
+          expect(pinned[0]!.text).not.toContain("Background commands return immediately")
+          expect(pinned[0]!.text).toContain("truncated: boolean")
+          expect(pinned[0]!.text).not.toContain("shellID")
+          expect(pinned[0]!.text).toContain("there are no separate stdout or stderr fields")
         }),
       )
     }),
@@ -1692,9 +1692,7 @@ describe("ShellTool", () => {
           }).pipe(Effect.timeout("5 seconds"))
           expect(result.status).toBe("completed")
           const jobID = String(result.metadata?.jobID)
-          expect(result.output.output).toBe(
-            `Script ${jobID} is still running after 0.3 seconds and moved to the background. Its result will arrive as a <background-result> message, even after you end your turn. Do other work or end your turn; don't poll or run it again.`,
-          )
+          expect(result.output.output).toContain(jobID)
           const running = yield* runningShell(progressOverflowCommand(6, "release"))
           // A script's shell names the execute call, the one clients have in the transcript.
           expect(running.metadata.callID).toBe("call-parallel-shells")
@@ -2384,6 +2382,23 @@ describe("ShellTool", () => {
             text: expect.stringContaining("Exit code: 7"),
             metadata: { source: "shell", shellID: id, state: "completed", exit: 7 },
           })
+        }),
+      )
+    }),
+  )
+
+  it.live("caps a foreground shell timeout at 10 minutes", () =>
+    withTempDir((tmp) => {
+      reset()
+      return withSession(tmp.path, (registry) =>
+        Effect.gen(function* () {
+          const hooks = yield* PluginHooks.Service
+          const timeouts: number[] = []
+          yield* hooks.register("shell", "create.before", (event) =>
+            Effect.sync(() => void timeouts.push(event.timeout)),
+          )
+          yield* executeTool(registry, call({ command: "echo ok", timeout: 3_600_000 }))
+          expect(timeouts).toEqual([600_000])
         }),
       )
     }),

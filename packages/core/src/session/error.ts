@@ -22,6 +22,14 @@ export class PlanShellUnavailableError extends Schema.TaggedError<PlanShellUnava
   }
 }
 
+export class FolderNotFoundError extends Schema.TaggedError<FolderNotFoundError>()("Session.FolderNotFoundError", {
+  directory: Schema.String,
+}) {
+  override get message() {
+    return `Session folder ${this.directory} no longer exists. Move this session to an existing folder with session.move or recreate it, then retry.`
+  }
+}
+
 export class InvalidListCursorError extends Schema.TaggedError<InvalidListCursorError>()(
   "Session.InvalidListCursorError",
   {},
