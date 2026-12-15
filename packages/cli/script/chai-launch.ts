@@ -1,5 +1,7 @@
+import { watchFile, unwatchFile } from "node:fs"
 import path from "node:path"
 import { mkdir } from "node:fs/promises"
+import { useLegacyChaiKey } from "./chai-key"
 import { launchEnterpriseProcess } from "./chai-process"
 
 const root = path.dirname(process.execPath)
@@ -7,10 +9,46 @@ const data = path.join(root, "data")
 const resources = path.join(root, "resources")
 const enterprise = path.join(resources, "enterprise")
 await mkdir(data, { recursive: true })
-const catalog = await Bun.file(path.join(enterprise, "providers.json")).json()
-const { CHAI_LITELLM_KEY, ...base } = process.env
+
+const { CHAI_LITELLM_KEY, CHAI_LITELLM_KEY_URL, ...base } = process.env
+async function readSettings() {
+  const helper = Bun.spawn([path.join(resources, "chai-store.exe"), "--bootstrap"], {
+    env: base,
+    stdin: new TextEncoder().encode("CHAI-IPC\n"),
+    stdout: "pipe",
+    stderr: "ignore",
+  })
+  const content = await new Response(helper.stdout).text()
+  if ((await helper.exited) !== 0) throw new Error("Cannot read CHAI settings")
+  const settings = JSON.parse(content, (_, value) => (value === null ? undefined : value))
+  const legacyEndpoint = settings.catalog.providers.find((provider: { id: string }) => provider.id === "litellm")?.baseURL
+  const legacyKey = useLegacyChaiKey(legacyEndpoint, CHAI_LITELLM_KEY_URL) ? CHAI_LITELLM_KEY : undefined
+  return {
+    browse: settings.browse,
+    catalog: settings.catalog,
+    credentials: {
+      schemaVersion: 3,
+      providers: {
+        ...settings.providers,
+        ...(legacyKey ? { litellm: { apiKey: legacyKey, headers: settings.providers.litellm?.headers ?? {} } } : {}),
+      },
+    },
+  }
+}
+// Keep the native settings pages reachable even if the portable catalog is unavailable.
+const settings = await readSettings().catch(() => ({
+  catalog: { schemaVersion: 1, providers: [] },
+  credentials: { schemaVersion: 3, providers: {} },
+  browse: false,
+}))
+const browse = {
+  type: "local",
+  command: [path.join(resources, "browse", "browse.exe"), "mcp"],
+  environment: { OPENCODE_BROWSER_AUTO_UPDATE: "off", OPENCODE_BROWSER_UPDATE_CHECK: "0" },
+}
 const env = {
   ...base,
+  OPENCODE_CONFIG_CONTENT: settings.browse ? JSON.stringify({ mcp: { servers: { browse } } }) : "{}",
   OPENCODE_RUNE_UPDATE_FEED: "",
   OPENCODE_RUNE_RELEASE_URL: "",
   OPENCODE_RUNE_ALLOW_HARNESS_UPDATES: "0",
@@ -32,14 +70,14 @@ const env = {
 const server = await launchEnterpriseProcess({
   command: [path.join(resources, "opencode-cli.exe")],
   env,
-  bootstrap: {
-    password: crypto.randomUUID(),
-    catalog,
-    credentials: {
-      schemaVersion: 3,
-      providers: CHAI_LITELLM_KEY ? { litellm: { apiKey: CHAI_LITELLM_KEY, headers: {} } } : {},
-    },
-  },
+  bootstrap: { password: crypto.randomUUID(), catalog: settings.catalog, credentials: settings.credentials },
+})
+const file = path.join(enterprise, "providers.json")
+let revision = 0
+watchFile(file, { interval: 300 }, async () => {
+  const current = ++revision
+  const next = await readSettings().catch(() => undefined)
+  if (next && current === revision) server.reload(next.catalog, next.credentials)
 })
 try {
   const gui = Bun.spawn([path.join(resources, "chai-rune.exe"), "--server", server.url], {
@@ -56,5 +94,6 @@ try {
   })
   process.exitCode = await gui.exited
 } finally {
+  unwatchFile(file)
   await server.stop()
 }

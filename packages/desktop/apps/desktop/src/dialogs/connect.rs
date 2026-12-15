@@ -83,6 +83,14 @@ fn open_connected_draft(s: &mut App, dir: Option<String>, key: &str, model: open
 }
 
 impl ConnectHost for App {
+    fn provider_registration_label(&self) -> Option<&'static str> {
+        opencode_feature_settings::pages::chai::enabled().then_some("프로바이더 등록")
+    }
+
+    fn register_provider(&mut self, tx: &mut Tx) {
+        opencode_feature_settings::pages::chai::register_provider(self, tx);
+    }
+
     crate::kernel::impl_app_slot_methods! {
         CONNECT => get: connect, mut: connect_mut -> Connect;
         CATALOGS => get: catalogs, mut: catalogs_mut -> Catalogs;
@@ -272,7 +280,13 @@ impl ConnectHost for App {
 impl App {
     /// Opens the dialog on its list, or on `provider`'s sign-in. From Settings it signs in at the
     /// server's default location; from the composer, in the composer's folder.
-    pub fn open_connect(&mut self, provider: Option<&str>, from_settings: bool, tx: &mut Tx) { open(self, provider, from_settings, tx); }
+    pub fn open_connect(&mut self, provider: Option<&str>, from_settings: bool, tx: &mut Tx) {
+        if provider.is_none() && opencode_feature_settings::pages::chai::enabled() {
+            self.register_provider(tx);
+            return;
+        }
+        open(self, provider, from_settings, tx);
+    }
     /// Opens `provider` at its accounts step when it has accounts (`DialogConnectProvider` `accounts: true`, `opencode#66848`).
     pub fn open_connect_accounts(&mut self, provider: &str, from_settings: bool, tx: &mut Tx) { open_accounts(self, provider, from_settings, tx); }
     /// Switches a provider's active credential from outside the Connect dialog (`opencode#66848`).

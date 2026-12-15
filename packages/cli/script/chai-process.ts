@@ -68,7 +68,10 @@ export async function launchEnterpriseProcess(input: {
       child.stdin.write(`${JSON.stringify(input.bootstrap)}\n`)
     })
 
-    return { url, password, stop, running: () => !stopped && child.exitCode === null && child.signalCode === null }
+    const reload = (catalog: unknown, credentials: unknown) => {
+      if (!stopped && child.stdin.writable) child.stdin.write(JSON.stringify({ password, catalog, credentials }) + "\n")
+    }
+    return { url, password, stop, reload, running: () => !stopped && child.exitCode === null && child.signalCode === null }
   } catch (error) {
     child.kill()
     lines.close()

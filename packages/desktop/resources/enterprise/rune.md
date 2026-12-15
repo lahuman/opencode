@@ -1,17 +1,19 @@
-# CHAI Rune Windows x64
+# CHAI Windows x64 · 폐쇄망 사용 안내
 
-ZIP 전체를 쓰기 가능한 로컬 폴더에 풀고 CHAI.exe를 실행합니다. resources 아래의 실행 파일은 직접 실행하지 않습니다. 사용자 데이터는 data에 보관합니다.
+ZIP 전체를 쓰기 가능한 로컬 폴더에 풀고 CHAI.exe를 실행합니다. 사용자 데이터는 data 폴더에 저장됩니다.
 
-## 사내 LiteLLM 연결
+## 사내 LLM
 
-기본 모델 목록은 비어 있습니다. resources/enterprise/providers.json에 승인된 프록시와 실제 모델 별칭을 지정하고 재시작합니다. 아래 주소와 이름은 예시입니다.
+1. CHAI에서 설정(Ctrl+,) → 프로바이더 → **프로바이더 등록**을 선택합니다. 모델 선택 창의 + 버튼으로도 등록 폼을 열 수 있습니다. 프로바이더와 모델의 ID가 표시 이름입니다.
+2. 프로바이더 탭에서 LiteLLM 또는 OpenAI 호환 서버를 선택합니다. 공급자 ID는 고유하게 지정하고 기본 URL에는 승인된 서버의 API 루트(예시 https://proxy.company.local/v1)를 입력합니다. /chat/completions는 붙이지 않습니다.
+3. 필요하면 API Key와 추가 헤더를 입력합니다. 헤더 예시는 {"X-Team":"team"}입니다. URL을 바꾸면 인증 정보를 다시 입력하세요. HTTP는 암호화되지 않으므로 HTTPS를 권장합니다.
+4. 연결 테스트 후 **모델 가져오기**를 누르고 **저장**합니다. 목록 조회 권한이 없다면 공급자를 먼저 저장한 뒤 설정 → 모델 → **모델 등록**을 선택합니다.
+5. 설정 → 모델에서 공급자별로 등록·수정·삭제합니다. 모델 ID는 사내 서버 별칭과 동일해야 합니다. 기본 모델 지정, 도구, 이미지, 추론 옵션을 누르면 값이 바뀝니다. 한도는 비워 두면 자동으로 설정됩니다.
+6. 프로바이더 목록의 연결 테스트는 /models를 조회합니다. 모델 목록의 응답 테스트는 /chat/completions로 메시지를 보냅니다. 편집 화면에서 스트리밍·도구 호출도 확인할 수 있습니다. 진단은 실제 요청을 보냅니다. 인증 정보를 바꾸려면 프로바이더 → 수정에서 새 값을 입력하세요. 기존 키를 지우려면 인증 정보 삭제를 선택합니다.
+7. 저장하면 실행 중인 CHAI에 자동으로 반영됩니다. 모델 선택 창에서 사용할 모델을 선택하세요. 프로바이더를 삭제하면 소속 모델과 키도 삭제됩니다. 기존 설정을 옮기려면 앱 종료 후 resources/enterprise/providers.json을 백업하고 새 폴더의 같은 위치에 복사합니다.
 
-```json
-{"schemaVersion":1,"default":{"providerID":"litellm","modelID":"model-alias"},"providers":[{"id":"litellm","baseURL":"https://proxy.example.invalid/v1","models":[{"id":"model-alias"}]}]}
-```
-
-인증이 필요한 경우 조직의 비밀 관리 도구에서 CHAI.exe 실행 프로세스에만 CHAI_LITELLM_KEY를 제공합니다. 설정 파일과 명령줄에 키를 쓰지 않습니다. 키를 제공하기 전에 프록시 주소를 확인합니다.
+설정은 resources/enterprise/providers.json에 저장합니다. API Key와 헤더는 Windows 사용자 계정으로 암호화합니다. 다른 PC나 계정에서는 인증 정보를 다시 입력합니다. 기존 CHAI_LITELLM_KEY는 CHAI_LITELLM_KEY_URL에 지정한 주소가 활성 LiteLLM 기본 URL과 일치할 때만 사용합니다. 별도 환경변수보다 GUI에 키를 등록하는 것을 권장합니다. 설정 파일과 data는 외부로 공유하지 마세요.
 
 ## 브라우저 제어
 
-조직 정책에서 허용할 때만 전용 브라우저 프로필에서 resources/browse/guide.html을 열고 extension 폴더를 로드합니다. resources/browse/pair.cmd를 실행해 브라우저를 연결합니다. 표시된 MCP 설정을 대상 프로젝트의 opencode.jsonc에 병합한 뒤 재시작합니다. 페어링 코드는 공유하지 않습니다.
+승인된 전용 프로필만 사용합니다. 설정 → 프로바이더 → 브라우저 MCP에서 사용하기를 누르고 확장 폴더를 엽니다. Chrome 또는 Edge 확장 관리에서 개발자 모드를 켜고 압축해제된 확장을 로드합니다. 페어링 코드 버튼을 누르고 확장 옵션의 Advanced → Pairing code에서 입력합니다. 코드를 공유하지 마세요. 연결 확인 후 설정 저장과 CHAI 재시작을 진행합니다. 프로젝트에 browse를 수동 등록했다면 중복을 확인하세요.

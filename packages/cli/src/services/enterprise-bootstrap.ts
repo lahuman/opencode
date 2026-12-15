@@ -26,13 +26,18 @@ export const readEnterpriseBootstrap = Effect.gen(function* () {
   const value = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Bootstrap))(text).pipe(
     Effect.mapError(() => new Error("Invalid enterprise desktop bootstrap")),
   )
-  process.env.OPENCODE_ENTERPRISE_PROVIDER_CATALOG = JSON.stringify(value.catalog)
   yield* Effect.try({
-    try: () => {
-      Enterprise.settings()
-      Enterprise.setCredentials(value.credentials)
-    },
+    try: () => Enterprise.update(value.catalog, value.credentials),
     catch: () => new Error("Invalid enterprise desktop policy or credentials"),
   })
-  return { password: value.password }
+  const password = value.password
+  const lines = createInterface({ input: process.stdin, terminal: false })
+  const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Bootstrap))
+  lines.on("line", (line) => {
+    const next = decode(line)
+    if (next._tag === "None" || next.value.password !== password) return
+    // Invalid changes must not replace the last validated policy or expose secrets in logs.
+    Effect.runSyncExit(Effect.try(() => Enterprise.update(next.value.catalog, next.value.credentials)))
+  })
+  return { password }
 })

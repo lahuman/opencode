@@ -86,6 +86,10 @@ fn targets(host: &dyn ConnectHost) -> Vec<Target> {
         .into_iter()
         .map(|m| Target::Model { provider: m.provider().to_owned(), id: m.id().to_owned() })
         .collect();
+    if host.provider_registration_label().is_some() {
+        out.push(Target::AllProviders);
+        return out;
+    }
     for (id, _) in featured_providers(host) {
         out.push(Target::Provider(id));
     }
@@ -124,6 +128,10 @@ fn activate(host: &mut dyn ConnectHost, target: Target, tx: &mut Tx) {
             close(host, tx);
         }
         Target::Provider(id) => crate::open(host, Some(&id), false, tx),
+        Target::AllProviders if host.provider_registration_label().is_some() => {
+            close(host, tx);
+            host.register_provider(tx);
+        }
         Target::AllProviders => crate::open(host, None, false, tx),
     }
 }
@@ -173,7 +181,8 @@ pub fn dialog<H: ConnectHost + 'static>(s: &H, p: &Pal, win: [f32; 2]) -> Vec<El
         return Vec::new();
     };
     let models = free_models(s);
-    let providers = featured_providers(s);
+    let registration = s.provider_registration_label();
+    let providers = if registration.is_some() { Vec::new() } else { featured_providers(s) };
     let current_key = s.current_model_key();
     let two_col = win[0] >= 640.0;
 
@@ -198,6 +207,20 @@ pub fn dialog<H: ConnectHost + 'static>(s: &H, p: &Pal, win: [f32; 2]) -> Vec<El
         .pb(4.0)
         .center_y()
         .child(text(t!("dialog.model.select.title")).font(TITLE).color(p.text).grow(1.0).shrink())
+        .children(registration.map(|label| {
+            el()
+                .key("unpaid-register-provider")
+                .role("button")
+                .label_static(label)
+                .size(28.0, 24.0)
+                .radius(4.0)
+                .center()
+                .hover(p.hover)
+                .press(p.pressed)
+                .focus_inset(p)
+                .on_press(|s: &mut H, tx: &mut Tx| activate(s, Target::AllProviders, tx))
+                .child(icon(&ic::PLUS, 16.0).color(p.text))
+        }))
         .child(close_btn);
 
     let free_section = (!models.is_empty()).then(|| {
@@ -316,10 +339,11 @@ pub fn dialog<H: ConnectHost + 'static>(s: &H, p: &Pal, win: [f32; 2]) -> Vec<El
     }
 
     let more_idx = card_index_base + providers.len();
+    let more_label = registration.unwrap_or_else(|| t!("dialog.model.unpaid.viewMoreProviders"));
     let more_btn = row()
         .key("unpaid-view-more-providers")
         .role("button")
-        .label_static(t!("dialog.model.unpaid.viewMoreProviders"))
+        .label_static(more_label)
         .w_full()
         .h(32.0)
         .px(12.0)
@@ -329,8 +353,8 @@ pub fn dialog<H: ConnectHost + 'static>(s: &H, p: &Pal, win: [f32; 2]) -> Vec<El
         .hover(p.hover)
         .press(p.pressed)
         .focus_inset(p)
-        .on_press(|s: &mut H, tx: &mut Tx| crate::open(s, None, false, tx))
-        .child(text(t!("dialog.model.unpaid.viewMoreProviders")).font(BODY).color(p.muted));
+        .on_press(|s: &mut H, tx: &mut Tx| activate(s, Target::AllProviders, tx))
+        .child(text(more_label).font(BODY).color(p.muted));
 
     let add_more = col()
         .key("unpaid-add-more")
@@ -348,7 +372,7 @@ pub fn dialog<H: ConnectHost + 'static>(s: &H, p: &Pal, win: [f32; 2]) -> Vec<El
                 .px(2.0)
                 .pb(8.0)
                 .center_y()
-                .child(text(t!("dialog.model.unpaid.addMore.title")).font(BODY.features("\"tnum\"")).color(p.muted)),
+                .child(text(if registration.is_some() { "사내 모델을 사용하려면 프로바이더를 등록하세요." } else { t!("dialog.model.unpaid.addMore.title") }).font(BODY.features("\"tnum\"")).color(p.muted)),
         )
         .child(grid.child(more_btn));
 

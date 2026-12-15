@@ -32,6 +32,9 @@ fn scan_error_words(e: ScanError) -> &'static str {
 
 /// 160 pt OpenCode wordmark matching `@opencode/ui/wordmark` (`screen.css:19-23`).
 fn brand_wordmark(p: &Pal) -> El {
+    if option_env!("OPENCODE_RUNE_WINDOW_TITLE") == Some("CHAI") {
+        return rune::text("CHAI").font(rune::TextStyle::new(32.0, 700.0)).color(p.text);
+    }
     const RECTS: [(f32, f32, f32, f32, bool); 40] = [
         (0., 6., 24., 6., false), (0., 12., 6., 24., false), (18., 12., 6., 24., false), (6., 30., 12., 6., false), (6., 18., 12., 12., true),
         (30., 6., 24., 6., false), (30., 12., 6., 30., false), (48., 12., 6., 24., false), (36., 30., 12., 6., false), (36., 18., 12., 12., true),

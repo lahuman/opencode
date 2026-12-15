@@ -3,6 +3,7 @@
 //! `.settings-tab-header`, `.settings-tab-body`, sections, lists, rows and their controls.
 
 pub mod about;
+pub mod chai;
 pub mod appearance;
 pub mod console_link;
 pub mod experimental;
@@ -43,6 +44,7 @@ pub use route::{ExtensionsTab, Page};
 /// What the pages hold while Settings is open.
 #[derive(Default)]
 pub struct State {
+    pub(crate) chai: chai::State,
     pub page: Page,
     /// Models' search (`settings-filter-search`).
     pub search: TextEdit,
@@ -102,6 +104,7 @@ impl State {
     pub fn blur_fields(&mut self) {
         self.search.focused = false;
         self.accounts.blur();
+        self.chai.blur();
         self.find.query.focused = false;
         self.fonts.blur();
         self.theme_picker.blur();
@@ -128,6 +131,9 @@ pub const LINE: TextStyle = TextStyle::new(13.0, 440.0).lh(24.0);
 /// Shows `page` (Desktop's `surface.select`): resets ephemeral page UI state and kicks off loads
 /// for pages that read from the server.
 pub fn show_page(host: &mut dyn SettingsHost, page: Page) {
+    if matches!(page, Page::Providers | Page::Models) && chai::enabled() {
+        host.settings_pages_mut().chai.enter();
+    }
     let server_key = host.settings_pages().server.key.clone();
     let page = if page == Page::Roles && !host.settings().model_roles() {
         Page::Models
@@ -447,7 +453,7 @@ pub(crate) fn filter_page_key(s: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut 
         return false;
     }
     let f = match st.page {
-        Page::Models => &mut s.settings_pages_mut().search,
+        Page::Models if !chai::enabled() => &mut s.settings_pages_mut().search,
         Page::Projects if projects::searchable(s) => &mut s.settings_pages_mut().projects.filter,
         Page::Shortcuts => &mut s.settings_pages_mut().shortcuts.filter,
         _ => return false,

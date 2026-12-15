@@ -145,6 +145,9 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, (width, heigh
 /// reuse the built page without rebuilding heavy native pages like Models or Shortcuts.
 fn content_region<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     let page = pages::resolved_page(s);
+    if pages::chai::enabled() && matches!(page, Page::Providers | Page::Models) {
+        return col().key("settings-content-body").w_full().child(pages::chai::view(s, p, page == Page::Models));
+    }
     if pages::page_uses_plugin_surfaces(&page) {
         return col().key("settings-content-body").w_full().child(pages::view(s, p));
     }

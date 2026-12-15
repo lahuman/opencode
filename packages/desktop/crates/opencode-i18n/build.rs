@@ -21,6 +21,13 @@ fn main() -> io::Result<()> {
     println!("cargo:rerun-if-env-changed=OPENCODE_RUNE_BUNDLE_ASSETS");
     let bundled = std::env::var_os("OPENCODE_RUNE_BUNDLE_ASSETS").is_some_and(|v| v == "1")
         && std::env::var_os("CARGO_CFG_TARGET_OS").is_some_and(|os| os == "macos" || os == "windows");
+    println!("cargo:rerun-if-env-changed=OPENCODE_RUNE_WINDOW_TITLE");
+    if !bundled && std::env::var("OPENCODE_RUNE_WINDOW_TITLE").as_deref() == Ok("CHAI") {
+        println!("cargo:rerun-if-changed=locales");
+        let overlay = out.join("chai-locales");
+        chai_locales(Path::new("locales"), &overlay)?;
+        return rune_i18n::codegen::generate(&overlay, &out);
+    }
     if !bundled {
         return rune_i18n::codegen::generate(Path::new("locales"), &out);
     }
@@ -113,6 +120,50 @@ fn main() -> io::Result<()> {
                 std::fs::remove_dir_all(path).ok();
             } else {
                 std::fs::remove_file(path).ok();
+            }
+        }
+    }
+    Ok(())
+}
+
+// Keep upstream translations and protocol identifiers untouched outside the portable build.
+fn chai_locales(source: &Path, dest: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dest)?;
+    for entry in std::fs::read_dir(source)? {
+        let entry = entry?;
+        let path = entry.path();
+        let target = dest.join(entry.file_name());
+        if path.is_dir() {
+            chai_locales(&path, &target)?;
+        } else if path.extension().is_some_and(|ext| ext == "json") {
+            let raw = std::fs::read_to_string(path)?;
+            let mut text = String::with_capacity(raw.len());
+            for line in raw.lines() {
+                if let Some((key, value)) = line.split_once("\":") {
+                    text.push_str(key);
+                    text.push_str("\":");
+                    if key.contains("settings.about.trademark") {
+                        text.push_str(value);
+                    } else {
+                        let branded = value.replace("OpenCode (Rune)", "CHAI")
+                            .replace("OpenCode", "CHAI")
+                            .replace("OPENCODE ", "CHAI ")
+                            .replace("CHAI Go", "OpenCode Go")
+                            .replace("CHAI Zen", "OpenCode Zen");
+                        text.push_str(&branded);
+                    }
+                } else {
+                    text.push_str(line);
+                }
+                text.push('\n');
+            }
+            if std::fs::read_to_string(&target).ok().as_ref() != Some(&text) {
+                std::fs::write(target, text)?;
+            }
+        } else {
+            let bytes = std::fs::read(path)?;
+            if std::fs::read(&target).ok().as_ref() != Some(&bytes) {
+                std::fs::write(target, bytes)?;
             }
         }
     }

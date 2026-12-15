@@ -70,6 +70,9 @@ pub(crate) fn about_others() -> u32 {
 
 /// The contributors past the 16 credited, as GitHub's contributor list's last page says.
 fn about_other_contributors(s: &App) -> u32 {
+    if pages::chai::enabled() {
+        return 0;
+    }
     if !crate::headless() {
         ABOUT_ASKED.call_once(|| {
             let waker = (*s.waker).clone();

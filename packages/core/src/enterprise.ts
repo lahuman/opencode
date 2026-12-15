@@ -12,7 +12,20 @@ const Catalog = Schema.Struct({
     Schema.Struct({
       id: Schema.String,
       baseURL: Schema.String,
-      models: Schema.Array(Schema.Struct({ id: Schema.String })),
+      displayName: Schema.optionalKey(Schema.String),
+      kind: Schema.optionalKey(Schema.String),
+      models: Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          displayName: Schema.optionalKey(Schema.String),
+          context: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+          output: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+          tools: Schema.optionalKey(Schema.Boolean),
+          vision: Schema.optionalKey(Schema.Boolean),
+          reasoning: Schema.optionalKey(Schema.String),
+          temperature: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 2 }))),
+        }),
+      ),
     }),
   ),
 })
@@ -31,10 +44,23 @@ export function enabled() {
   return process.env.OPENCODE_ENTERPRISE_OFFLINE === "1"
 }
 
-export function settings() {
-  const catalog = Schema.decodeUnknownSync(Schema.fromJsonString(Catalog))(
-    process.env.OPENCODE_ENTERPRISE_PROVIDER_CATALOG ?? '{"schemaVersion":1,"providers":[]}',
-  )
+const listeners = new Set<(policy: ReturnType<typeof settings>) => void>()
+
+export function onChange(listener: (policy: ReturnType<typeof settings>) => void) {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+export function update(catalog: unknown, secrets: unknown) {
+  const text = JSON.stringify(catalog)
+  const policy = settings(text)
+  setCredentials(secrets)
+  process.env.OPENCODE_ENTERPRISE_PROVIDER_CATALOG = text
+  for (const listener of listeners) listener(policy)
+}
+
+export function settings(text = process.env.OPENCODE_ENTERPRISE_PROVIDER_CATALOG ?? '{"schemaVersion":1,"providers":[]}') {
+  const catalog = Schema.decodeUnknownSync(Schema.fromJsonString(Catalog))(text)
   const allowedOrigins = new Set(
     (process.env.OPENCODE_ENTERPRISE_ALLOWED_ORIGINS ?? "")
       .split(",")

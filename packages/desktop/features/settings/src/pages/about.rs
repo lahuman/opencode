@@ -67,8 +67,13 @@ fn credit_line<H: SettingsHost + 'static>(p: &Pal, key: &str, words: String, ent
 }
 
 pub fn view<H: SettingsHost + 'static>(s: &H, p: &Pal) -> El {
-    let info = s.about_info();
-    let version = if info.version.is_empty() { crate::build_version().to_owned() } else { info.version };
+    let chai = super::chai::enabled();
+    let version = if chai {
+        option_env!("OPENCODE_RUNE_VERSION").unwrap_or_else(crate::build_version).to_owned()
+    } else {
+        let info = s.about_info();
+        if info.version.is_empty() { crate::build_version().to_owned() } else { info.version }
+    };
     let label = t!("settings.about.version", version = version);
     let copied = s.is_copied("settings-about-version");
     let copy = label.clone();
@@ -93,6 +98,27 @@ pub fn view<H: SettingsHost + 'static>(s: &H, p: &Pal) -> El {
         .on_press(move |s: &mut H, tx: &mut Tx| copy_version(s, &copy, tx))
         .child(text(label).font(BODY).color(p.muted).group_color(p.text));
     let link_hover = LinkPaint::new().color(p.text).underline(p.text);
+    let notices_words = t!("settings.about.notices.title");
+    let notices = text(notices_words)
+        .key("settings-about-notices")
+        .font(BODY)
+        .color(p.muted)
+        .link(Link::new(0..notices_words.len(), "notices").role("button").label(notices_words).hover(link_hover))
+        .on_link(|s: &mut H, _: &str, tx: &mut Tx| open_notices(s, tx));
+    if chai {
+        return col()
+            .key("settings-about")
+            .w_full()
+            .px(24.0)
+            .pt(80.0)
+            .gap(16.0)
+            .items_center()
+            .child(text("CHAI").font(TextStyle::new(32.0, 700.0)).color(p.text))
+            .child(version_button)
+            .child(text(t!("settings.about.license")).font(BODY).color(p.muted))
+            .child(text(t!("settings.about.trademark")).font(BODY).color(p.muted))
+            .child(notices);
+    }
     let site_words = t!("settings.about.website");
     let site = text(site_words)
         .key("settings-about-site")
@@ -101,14 +127,7 @@ pub fn view<H: SettingsHost + 'static>(s: &H, p: &Pal) -> El {
         .color(p.faint)
         .link(Link::new(0..site_words.len(), "https://opencode.ai").role("link").label(site_words).hover(link_hover))
         .on_link(|s: &mut H, url: &str, tx: &mut Tx| crate::open_external(s, url, tx));
-    let notices_words = t!("settings.about.notices.title");
-    let notices = text(notices_words)
-        .key("settings-about-notices")
-        .font(BODY)
-        .color(p.muted)
-        .link(Link::new(0..notices_words.len(), "notices").role("button").label(notices_words).hover(link_hover))
-        .on_link(|s: &mut H, _: &str, tx: &mut Tx| open_notices(s, tx));
-    build_about_page::<H>(s, p, info.other_contributors, version_button, site, notices)
+    build_about_page::<H>(s, p, s.about_info().other_contributors, version_button, site, notices)
 }
 
 fn build_about_page<H: SettingsHost + 'static>(s: &H, p: &Pal, others: u32, version_button: El, site: El, notices: El) -> El {

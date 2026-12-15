@@ -1,3 +1,4 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 //! Thin native binary entrypoint for OpenCode (Rune) Desktop.
 //!
 //! All shared application logic lives in [`opencode_desktop`] (`src/lib.rs`) so both the native

@@ -7,7 +7,7 @@ import { Skill } from "@opencode/schema/skill"
 import { AbsolutePath } from "../schema.js"
 import chai from "./enterprise-skills/chai.md" with { type: "text" }
 import browser from "./enterprise-skills/chai-browser.md" with { type: "text" }
-import { Effect } from "effect"
+import { Effect, Queue } from "effect"
 import { Enterprise } from "../enterprise.js"
 import { SharedCache } from "../shared-cache.js"
 import { liteLLMModelInfo } from "./provider/litellm.js"
@@ -17,7 +17,7 @@ export const Plugin = define({
   id: "opencode.enterprise",
   effect: Effect.fn(function* (ctx) {
     if (!Enterprise.enabled()) return
-    const policy = Enterprise.settings()
+    let policy = Enterprise.settings()
     yield* ctx.skill.transform((editor) => {
       // Code Mode registers its guide separately. Keep the tools and any local overrides.
       if (editor.get("codemode-agents")?.path === "skill://codemode-agents/SKILL.md") editor.remove("codemode-agents")
@@ -39,6 +39,15 @@ export const Plugin = define({
     const catalog = new Map(policy.catalog.providers.map((provider) => [provider.id, provider]))
     const noTools = new Set<string>()
     const metadata = new Map<string, ReturnType<typeof liteLLMModelInfo>[number]>()
+    const changes = yield* Queue.sliding<void>(1)
+    const unsubscribe = Enterprise.onChange((next) => {
+      policy = next
+      catalog.clear()
+      metadata.clear()
+      for (const provider of policy.catalog.providers) catalog.set(provider.id, provider)
+      Queue.offerUnsafe(changes, undefined)
+    })
+    yield* Effect.addFinalizer(() => Effect.sync(unsubscribe))
     for (const name of ["context", "generate", "title", "compaction"] as const)
       yield* ctx.session.hook(name, (event) => {
         if (!event.system.some((part) => part.text === PROMPT)) event.system.push({ type: "text", text: PROMPT })
@@ -78,16 +87,21 @@ export const Plugin = define({
           providers.models.update(id, Model.ID.make(model.id), (current) => {
             current.name = model.id
             // Project and managed model overlays run after the provider catalog is built.
-            const info = item.id === "litellm" ? metadata.get(model.id) : undefined
-            const context = info?.context || 32_768
+            const info = metadata.get(JSON.stringify([item.id, model.id]))
+            const context = model.context ?? (info?.context || 32_768)
             current.limit = {
               context,
-              output: Math.min(info?.output || 4_096, 4_096, Math.max(1, Math.floor(context / 2))),
+              output: Math.min(model.output ?? Math.min(info?.output || 4_096, 4_096, Math.floor(context / 2)), context),
             }
             current.capabilities = {
-              tools: info?.tools ?? true,
-              input: info?.vision ? ["text", "image"] : ["text"],
+              tools: model.tools ?? info?.tools ?? true,
+              input: (model.vision ?? info?.vision) ? ["text", "image"] : ["text"],
               output: ["text"],
+            }
+            current.body = {
+              ...current.body,
+              ...(model.temperature === undefined ? {} : { temperature: model.temperature }),
+              ...(model.reasoning ? { reasoning_effort: model.reasoning } : {}),
             }
             current.package = undefined
             current.headers = undefined
@@ -150,36 +164,50 @@ export const Plugin = define({
         : Effect.void,
     )
 
-    const proxy = catalog.get("litellm")
-    if (!proxy?.models.length) return
-    const cache = yield* SharedCache.Service
-    const root = proxy.baseURL.replace(/\/+$/, "").replace(/\/v1$/, "")
-    const url = Enterprise.requireURL(`${root}/v1/model/info`, policy.providerOrigins)
-    const headers = Enterprise.requestHeaders(proxy.id)
-    // Inference-only keys may not read deployment metadata. Never delay plugin activation or follow redirects.
-    yield* cache
-      .get({
-        key: `enterprise-litellm:${url.href}:${SharedCache.fingerprint(JSON.stringify(headers))}`,
-        load: Effect.tryPromise(async (signal) => {
-          const response = await fetch(url, { headers, signal, redirect: "error" })
-          if (!response.ok) {
-            await response.body?.cancel()
-            return []
-          }
-          return liteLLMModelInfo(await response.json())
-        }).pipe(
-          Effect.timeout("5 seconds"),
-          Effect.orElseSucceed(() => []),
-        ),
-      })
-      .pipe(
-        Effect.flatMap((items) => {
-          for (const item of items) {
-            if (proxy.models.some((model) => model.id === item.id)) metadata.set(item.id, item)
-          }
-          return metadata.size ? ctx.provider.reload() : Effect.void
-        }),
-        Effect.forkScoped(),
+    const refreshMetadata = Effect.gen(function* () {
+      const proxies = policy.catalog.providers.filter(
+        (provider) => provider.models.length && (provider.kind === "LiteLLM" || (!provider.kind && provider.id === "litellm")),
       )
+      if (!proxies.length) return
+      const cache = yield* SharedCache.Service
+      for (const proxy of proxies) {
+        const root = proxy.baseURL.replace(/\/+$/, "").replace(/\/v1$/, "")
+        const url = Enterprise.requireURL(`${root}/v1/model/info`, policy.providerOrigins)
+        const headers = Enterprise.requestHeaders(proxy.id)
+        // Inference-only keys may not read deployment metadata. Never delay plugin activation or follow redirects.
+        yield* cache
+          .get({
+            key: `enterprise-litellm:${url.href}:${SharedCache.fingerprint(JSON.stringify(headers))}`,
+            load: Effect.tryPromise(async (signal) => {
+              const response = await fetch(url, { headers, signal, redirect: "error" })
+              if (!response.ok) {
+                await response.body?.cancel()
+                return []
+              }
+              return liteLLMModelInfo(await response.json())
+            }).pipe(
+              Effect.timeout("5 seconds"),
+              Effect.orElseSucceed(() => []),
+            ),
+          })
+          .pipe(
+            Effect.flatMap((items) => {
+              if (catalog.get(proxy.id) !== proxy) return Effect.void
+              for (const item of items) {
+                if (proxy.models.some((model) => model.id === item.id)) metadata.set(JSON.stringify([proxy.id, item.id]), item)
+              }
+              return metadata.size ? ctx.provider.reload() : Effect.void
+            }),
+            Effect.forkScoped(),
+          )
+      }
+    })
+    yield* refreshMetadata
+    yield* Queue.take(changes).pipe(
+      Effect.andThen(() => ctx.provider.reload()),
+      Effect.andThen(refreshMetadata),
+      Effect.forever,
+      Effect.forkScoped(),
+    )
   }),
 })

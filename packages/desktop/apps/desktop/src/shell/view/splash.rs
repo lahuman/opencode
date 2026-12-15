@@ -55,7 +55,13 @@ const WORDMARK_PATHS: [&str; 8] = [
 
 fn wordmark_paths() -> &'static [Path; 8] {
     static PARSED: OnceLock<[Path; 8]> = OnceLock::new();
-    PARSED.get_or_init(|| std::array::from_fn(|i| Path::from_svg(WORDMARK_PATHS[i])))
+    PARSED.get_or_init(|| std::array::from_fn(|i| Path::from_svg(if option_env!("OPENCODE_RUNE_WINDOW_TITLE") == Some("CHAI") {
+        [
+            "M81 5H52V37H81", "M81 12H60V30H81", "M91 5V37H99V5Z", "M115 5V37H123V5Z",
+            "M99 17H115V25H99Z", "M132 37L144 5H153L165 37H156L148 14L141 37Z",
+            "M141 24H157V30H141Z", "M175 5H183V37H175Z",
+        ][i]
+    } else { WORDMARK_PATHS[i] })))
 }
 
 /// Stroke-draw progress sub-phase while [`State::Hydrating`] is active.

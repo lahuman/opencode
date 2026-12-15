@@ -325,6 +325,9 @@ impl Feature<App> for SettingsFeature {
                 }),
         );
         use crate::tick::stage;
+        if pages::chai::enabled() {
+            builder.schedule(stage::INGEST_LOCAL, "settings.chai", |s, _, tx| pages::chai::poll(s, tx));
+        }
         builder.schedule(stage::INGEST_LOCAL, "settings.search", |s, _, tx| search::poll(s, tx));
         builder.schedule(stage::INGEST_LOCAL, "settings.servers_unavailable", |s, _, tx| {
             pages::servers::unavailable::poll(s, tx);
